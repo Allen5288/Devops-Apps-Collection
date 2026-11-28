@@ -150,7 +150,8 @@ targets are from Part 1, not measurements:
 
 | Image | Size | Notes |
 |---|---|---|
-| Single-stage (build tools + dev deps) | — measure | baseline to beat |
+| Base image `python:3.12-slim` (amd64) | 43,254,974 bytes compressed (~41 MiB download); on-disk size — measure | The floor: the runtime stage cannot be smaller than this |
+ Single-stage (build tools + dev deps) | — measure | baseline to beat |
 | Multi-stage (this Dockerfile) | — measure | target: well under 300 MB |
 
 
@@ -531,9 +532,180 @@ way the rollback is one line because every deploy was a SHA. If a
 deploy fails the health probe (`/health`, Parts 2–3), the platform
 keeps the old revision serving.
 
+## 2026-11-29 — Part 6: the first build, measured — and the scan gate tightens to HIGH
+
+Part 5 built the pipeline and set the scan gate at CRITICAL only,
+with the note "tighten to HIGH once the base image is clean
+enough that highs are rare". This part does both halves of that
+promise: measure the first real build, and tighten the gate. One
+of the two halves is done here; the other is honest about why it
+is not.
+
+### What could not be measured here — and why
+
+There is no Docker and no Trivy in the environment this note was
+written in (`docker: command not found`, `trivy: command not
+found`), and there is no runnable sample app for the Part 2 image
+in this repo — the Part 2 Dockerfile is inline in the note, and
+the Medical AI backend it builds lives in AI-Apps-Collection, not
+here. So the image has not been built, the tests have not been
+timed inside it, and Trivy has not scanned it. Those numbers are
+not in this section, and no number below is a guess dressed up as
+one. The commands to produce them are, so the next run on a
+machine with Docker fills the table in instead of re-deriving it.
+
+### The one real number: the base image floor
+
+The runtime stage starts from `python:3.12-slim`, so the finished
+image cannot be smaller than that base. Docker Hub reports the
+compressed size of the `3.12-slim` amd64 image as **43,254,974
+bytes (~41 MiB download)** (Docker Hub API, fetched 29 Nov 2026).
+That is the compressed size as stored in the registry — the
+on-disk size after `docker pull` is larger (layers are stored
+uncompressed), and `docker images` is the number that counts for
+disk and for the Part 1 "well under 300 MB" target. What the
+number does say: the base is small, and everything above it is
+the dependency layer plus the app code. If the finished image
+comes out far above 300 MB, the fat is in the dependencies, not
+the base.
+
+### The commands — run these where Docker lives
+
+From the Medical AI backend folder (the Part 2 Dockerfile's
+context), with the `.env` from Part 2:
+
+```bash
+# Build, timing the whole thing (wall clock is what the pipeline feels):
+time docker build -t medical-ai:slim .
+
+# Size, and which layers are biggest:
+docker images medical-ai:slim
+docker history medical-ai:slim
+
+# Test time, inside the image (the Part 5 pipeline runs this step):
+time docker run --rm medical-ai:slim python -m pytest tests/ -q
+
+# Scan — the gate (HIGH,CRITICAL) and the full picture (all severities):
+trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 medical-ai:slim
+trivy image --severity LOW,MEDIUM,HIGH,CRITICAL --exit-code 0 medical-ai:slim
+```
+
+Record the results in the Part 2 table, which now reads (base
+floor filled in, the rest still to measure):
+
+| Image | Size | Notes |
+|---|---|---|
+| Base image `python:3.12-slim` (amd64) | 43,254,974 bytes compressed (~41 MiB download); on-disk size — measure | The floor: the runtime stage cannot be smaller than this |
+| Single-stage (build tools + dev deps) | — measure | baseline to beat |
+| Multi-stage (this Dockerfile) | — measure | target: well under 300 MB |
+
+And the test time and scan findings go with it: pytest duration
+inside the image, and the Trivy counts by severity
+(CRITICAL / HIGH / MEDIUM / LOW, fixed vs unfixed). A scan with
+zero HIGH/CRITICAL findings is the thing that justifies the gate
+change below — if the first scan does find HIGHs, fix them (or
+record them in `.trivyignore`, see below) before merging the
+tighter gate, or the pipeline goes red on the first run and gets
+disabled within a week, which is exactly what Part 5 warned
+about.
+
+### The pipeline change: CRITICAL → HIGH,CRITICAL
+
+The diff to `.github/workflows/deploy.yml` (Part 5), in the
+`build-test-scan` job. One step changes, one step is added:
+
+```diff
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+-          # Critical findings fail the build. Highs are shown but
+-          # do not block — tighten to HIGH once the base image is
+-          # clean enough that highs are rare.
++          # HIGH and CRITICAL findings fail the build. The base
++          # image is slim and the dependency layer is pinned, so
++          # HIGHs should be rare — and a HIGH in a web-facing
++          # image (CVSS 7.0–8.9) is exploitable, not advisory.
+          exit-code: '1'
+-          severity: 'CRITICAL'
++          severity: 'HIGH,CRITICAL'
++          # Only fail on findings with a fix available. A HIGH
++          # with no upstream patch cannot be fixed by anyone, and
++          # failing the build on it blocks deploys without making
++          # anything safer. Those still show up in the full scan
++          # below, so they stay visible.
++          ignore-unfixed: true
++      - name: Full scan (informational — all severities)
++        if: always()
++        uses: aquasecurity/trivy-action@0.24.0
++        with:
++          image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
++          exit-code: '0'
++          severity: 'LOW,MEDIUM,HIGH,CRITICAL'
++          format: 'table'
+```
+
+The CLI equivalent, for a local run:
+
+```bash
+trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 medical-ai:slim
+```
+
+### Why HIGH is the right bar now
+
+- **The image is small enough to keep clean.** The base is
+  `python:3.12-slim` (minimal OS packages), the dependency layer
+  is pinned, and dev dependencies never enter the image (Part 2).
+  A HIGH finding here is one package to bump, not a hundred
+  transitive advisories to triage. Part 5's reason for starting
+  at CRITICAL — "a pipeline that fails on every HIGH finding in
+  a Python image full of transitive advisories gets disabled
+  within a week" — no longer describes this image.
+- **HIGH means exploitable.** CRITICAL is CVSS 9.0–10.0, HIGH is
+  7.0–8.9: a HIGH in a web-facing FastAPI service is a real
+  vulnerability in a reachable dependency, not a theoretical one.
+  Letting it ship while blocking only CRITICALs is a gate with a
+  hole in it exactly the size of the findings attackers actually
+  use.
+- **The gate only bites on fixable findings.** `ignore-unfixed:
+  true` is what makes the tighter gate livable: a HIGH with no
+  patch released cannot be fixed, so it does not fail the build —
+  it shows up in the informational full scan instead. The day a
+  fix lands, the gate starts failing on it, which is the moment
+  you want to know. Without that flag, the first unfixable HIGH
+  would block every deploy until someone loosens the gate — and a
+  loosened gate stays loosened.
+- **MEDIUM and LOW stay visible, not blocking.** The second scan
+  step runs with `exit-code: '0'` and `if: always()`, so the full
+  table is in the log even when the gate fails. Hiding severities
+  below the gate would mean finding out about a MEDIUM only when
+  it is re-scored as HIGH.
+
+### When the gate goes red: fix, don't loosen
+
+A red gate has three honest responses, in order:
+
+1. **Bump the package** — the fix Trivy names, usually a base
+   image rebuild (`python:3.12-slim` gets patched upstream) or a
+   dependency version bump. This is the normal case.
+2. **Record an accepted risk in `.trivyignore`** — one CVE per
+   line, with a comment saying why it is accepted and when it is
+   reviewed again. An ignore without a date never gets revisited.
+   The finished case's rule applies here too: the exception lives
+   in the repo, next to the gate, not in someone's head.
+3. **Loosen the gate back to CRITICAL** — only if HIGH findings
+   turn out to be constant noise rather than rare events. That
+   would mean the "small clean image" premise was wrong, and the
+   note should say so, not silently revert the threshold.
+
+What never happens: deleting the scan step because it went red.
+A pipeline that only passes when nothing is wrong is not a gate.
+
 ### What I will add next in this file
 
-- Next: the image size and scan results, measured — record the
-  first real build's size, test time, and Trivy findings in the
-  Part 2 table, and tighten the scan threshold to HIGH once the
-  base image is clean.
+- Fill in the Part 2 table from the first real build (image size,
+  test time inside the image, Trivy findings by severity) — the
+  commands are above; run them where Docker lives.
+- Then: a scheduled nightly Trivy scan of the pushed image, so a
+  vulnerability disclosed *after* a deploy is caught without
+  waiting for the next code change.
