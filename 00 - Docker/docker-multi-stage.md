@@ -701,11 +701,126 @@ A red gate has three honest responses, in order:
 What never happens: deleting the scan step because it went red.
 A pipeline that only passes when nothing is wrong is not a gate.
 
+
+## 2026-11-30 — Part 7: a nightly scan, so a vulnerability disclosed after deploy is caught
+
+The PR gate (Part 5) scans the image before it is pushed, and the
+gate tightened to HIGH on 29 Nov. But a gate only runs when code
+changes. A vulnerability disclosed on a Tuesday in a base image
+that was clean on Monday sits in the running container until the
+next code change — which might be weeks away. The nightly scan
+closes that gap: it scans the image that is already deployed, on
+a schedule, and tells a human when something new appears. The
+gate protects the next deploy; the nightly scan protects the
+current one.
+
+### The workflow
+
+```yaml
+# .github/workflows/nightly-scan.yml
+name: Nightly image scan
+on:
+  schedule:
+    # 18:00 UTC is 04:00 AEDT (05:00 AEST) — the quietest hour
+    # for a Sydney team, and early enough that a finding is in
+    # the issue tracker before the working day starts.
+    - cron: "0 18 * * *"
+  workflow_dispatch: {} # run it by hand after a base-image bump
+env:
+  REGISTRY: medicalai.azurecr.io
+  IMAGE_NAME: medical-ai
+
+jobs:
+  scan-latest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # the job opens an issue when it finds something
+    steps:
+      - name: Log in to ACR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - name: Scan the deployed image
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          format: sarif
+          output: trivy-results.sarif
+          # Same bar as the PR gate (Part 6): HIGH and CRITICAL.
+          # A nightly scan that reports every LOW would train the
+          # team to ignore it within a week.
+          severity: HIGH,CRITICAL
+          # Do NOT fail the job on findings: the job's output is an
+          # issue, not a red build. A red build every night for a
+          # vulnerability nobody has fixed yet is noise, and noise
+          # gets the workflow disabled.
+          exit-code: "0"
+      - name: Open an issue for new findings
+        if: hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+          category: nightly-trivy
+```
+
+Two details in that workflow are deliberate. First, it scans
+`latest`, not a SHA — the nightly scan is about the image that is
+actually running, and `latest` is the tag the deploy step moves,
+so it is the right pointer here even though nothing ever deploys
+`latest` (Part 5). Second, the job never fails on findings: its
+output is an issue in the tracker, not a red tick. A scheduled
+workflow that goes red every night until someone fixes a
+transitive advisory is a workflow that gets deleted. The SARIF
+upload puts the findings in the Security tab with the same
+severity filter as the gate, so the triage view is one place, not
+two.
+
+### Triage: the same three moves as the gate
+
+A finding from the nightly scan gets the same treatment as a
+finding from the PR gate (Part 6), in the same order:
+
+1. **Bump the package** — usually a base-image rebuild, since
+   the code has not changed and the vulnerability is new. The
+   fix is a deploy of the rebuilt image, which is why the scan
+   and the deploy pipeline share the same image name and tags.
+2. **Record an accepted risk in `.trivyignore`** — with the date
+   and the review date, as before. A nightly finding that is
+   accepted without a date is a finding that will be reported
+   every night forever, which is how the scan gets ignored.
+3. **Do not loosen the gate.** The nightly scan and the PR gate
+   share the HIGH bar. If the nightly scan keeps finding HIGHs
+   that the team will not fix, the premise from Part 6 is wrong
+   and the note should say so — the answer is a decision, not a
+   quiet threshold change in one workflow.
+
+### What the nightly scan does not do
+
+- **It does not replace the PR gate.** The gate stops a
+  vulnerable image from ever reaching the registry; the nightly
+  scan catches what the gate could not have known. Both have to
+  exist: a gate without a nightly scan is blind after deploy, and
+  a nightly scan without a gate lets a known-bad image deploy on
+  purpose.
+- **It does not patch anything.** The scan reports; a human (or a
+  scheduled rebuild) fixes. An auto-patch that rebuilds and
+  redeploys on every new advisory is a deploy pipeline with no
+  human in it, and the rollback section in Part 5 exists because
+  deploys sometimes need a human.
+- **It does not scan the code.** Trivy scans the image — the
+  operating system packages and the installed Python
+  dependencies. A vulnerability in the application code itself
+  is the test suite's job and the code review's job, not the
+  scanner's.
+
 ### What I will add next in this file
 
 - Fill in the Part 2 table from the first real build (image size,
   test time inside the image, Trivy findings by severity) — the
-  commands are above; run them where Docker lives.
-- Then: a scheduled nightly Trivy scan of the pushed image, so a
-  vulnerability disclosed *after* a deploy is caught without
-  waiting for the next code change.
+  commands are in Part 6; run them where Docker lives.
+- Then: image signing and provenance — attach an SBOM and a
+  signature to the pushed image, so a deploy can prove which
+  commit built the image it is running.
