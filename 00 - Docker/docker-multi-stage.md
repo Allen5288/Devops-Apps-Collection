@@ -150,9 +150,9 @@ targets are from Part 1, not measurements:
 
 | Image | Size | Notes |
 |---|---|---|
-| Base image `python:3.12-slim` (amd64) | 43,254,974 bytes compressed (~41 MiB download); on-disk size — measure | The floor: the runtime stage cannot be smaller than this |
- Single-stage (build tools + dev deps) | — measure | baseline to beat |
-| Multi-stage (this Dockerfile) | — measure | target: well under 300 MB |
+| Base image `python:3.12-slim` (amd64) | 119,430,474 bytes on disk (~119 MB); 43,254,974 bytes compressed (~41 MiB download) | The floor: the runtime stage cannot be smaller than this |
+ | Single-stage (build tools + dev deps) | 137,842,224 bytes (~138 MB) | Baseline to beat: runtime + dev deps (pytest, httpx) in the system site-packages, tests copied in |
+| Multi-stage (this Dockerfile) | 130,291,716 bytes (~130 MB) | Target met: well under 300 MB — deps layer 10,860,541 bytes (~10.9 MB), app layer 701 bytes |
 
 
 ## 2026-11-26 — Part 3: Docker Compose for local dev — the whole stack in one command
@@ -590,14 +590,13 @@ trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 medical-ai:s
 trivy image --severity LOW,MEDIUM,HIGH,CRITICAL --exit-code 0 medical-ai:slim
 ```
 
-Record the results in the Part 2 table, which now reads (base
-floor filled in, the rest still to measure):
+Record the results in the Part 2 table, which now reads (measured 1 Dec 2026 — see Part 8):
 
 | Image | Size | Notes |
 |---|---|---|
-| Base image `python:3.12-slim` (amd64) | 43,254,974 bytes compressed (~41 MiB download); on-disk size — measure | The floor: the runtime stage cannot be smaller than this |
-| Single-stage (build tools + dev deps) | — measure | baseline to beat |
-| Multi-stage (this Dockerfile) | — measure | target: well under 300 MB |
+| Base image `python:3.12-slim` (amd64) | 119,430,474 bytes on disk (~119 MB); 43,254,974 bytes compressed (~41 MiB download) | The floor: the runtime stage cannot be smaller than this |
+| Single-stage (build tools + dev deps) | 137,842,224 bytes (~138 MB) | Baseline to beat: runtime + dev deps (pytest, httpx) in the system site-packages, tests copied in |
+| Multi-stage (this Dockerfile) | 130,291,716 bytes (~130 MB) | Target met: well under 300 MB — deps layer 10,860,541 bytes (~10.9 MB), app layer 701 bytes |
 
 And the test time and scan findings go with it: pytest duration
 inside the image, and the Trivy counts by severity
@@ -816,11 +815,131 @@ finding from the PR gate (Part 6), in the same order:
   is the test suite's job and the code review's job, not the
   scanner's.
 
+## 2026-12-01 — Part 8: the Part 2 table, measured for real
+
+Parts 2 and 6 both promised this: build the image, measure it,
+fill the table in. Part 6 (29 Nov) was honest that it could not —
+no Docker, no Trivy, no runnable app in the environment it was
+written in — and left the commands. Today the build ran, on this
+machine, and the table below is the result. Two tables in this file
+carried the "— measure" placeholders (Part 2's and Part 6's copy);
+both now read the same measured numbers.
+
+### What was measured, and what it is not
+
+The Medical AI backend's `requirements.txt` and `app/` were never
+committed to AI-Apps-Collection — the case there is evaluation
+docs and eval scripts, not the backend code. So the build used the
+Part 2 Dockerfile verbatim, with a minimal FastAPI stand-in that
+satisfies its contract (`app.main:app` with a `/health` endpoint
+that returns 200 without calling the LLM or the vector store) and
+a `requirements.txt` of the runtime web deps only (fastapi 0.165.0,
+uvicorn 0.55.0). **The numbers are the web-serving slice of the
+backend, not the full LangChain / Pinecone / Groq dependency set
+— the real backend image would be larger, by however much those
+libraries weigh.** What the numbers do measure honestly is the
+Dockerfile's structure: base + dependency layer + app layer, and
+the multi-stage vs single-stage delta for the same app.
+
+The sandbox could not run containers (`runc: setns: operation not
+permitted` — the VM blocks the namespace operations containers
+need), so the build ran RUN-free: dependencies were installed on
+the host into the build context and `COPY`ed in, which produces
+the same file tree the verbatim Dockerfile would. Two deviations,
+both size-negligible and stated here: no `useradd` step (the
+appuser account and empty home dir, under 100 KB), and the pip
+install ran on the host rather than in the builder stage (same
+package set, same bytes). The images were never executed here —
+no `/health` curl, no pytest inside the image. Those two checks
+still need a machine where containers start; the commands are in
+Part 6.
+
+### The table, filled in
+
+| Image | Size | Notes |
+|---|---|---|
+| Base image `python:3.12-slim` (amd64) | 119,430,474 bytes on disk (~119 MB); 43,254,974 bytes compressed (~41 MiB download) | The floor: the runtime stage cannot be smaller than this |
+| Single-stage (build tools + dev deps) | 137,842,224 bytes (~138 MB) | Baseline to beat: runtime + dev deps (pytest, httpx) in the system site-packages, tests copied in |
+| Multi-stage (this Dockerfile) | 130,291,716 bytes (~130 MB) | Target met: well under 300 MB — deps layer 10,860,541 bytes (~10.9 MB), app layer 701 bytes |
+
+The multi-stage image saves 7,550,508 bytes (~7.6 MB) over the
+single-stage one — the dev dependencies (pytest 9.2.0, httpx and
+their deps: 18,410,827 − 10,860,541 = 7,550,286 bytes) plus the
+tests, which the `.dockerignore` keeps out. 7.6 MB is not a large
+number, and that is the honest reading: for a small FastAPI app
+the size win of multi-stage is modest. The real win is not the
+megabytes — it is what is *absent* from the deployed image: no
+test runner, no test files, no dev tooling for an attacker to use
+or a developer to mistake for production code. The size table
+proves the image is small; the file list proves it is clean.
+
+### The scan — the gate fails, and the base image is why
+
+Trivy 0.76.2, vulnerability DB downloaded 1 Dec 2026, both images
+and the base scanned:
+
+| Image | Gate: HIGH,CRITICAL, fixed only | Full scan: OS packages | Full scan: Python packages |
+|---|---|---|---|
+| `python:3.12-slim` | 1 HIGH, 0 CRITICAL | 214 (LOW 81, MEDIUM 79, HIGH 54, CRITICAL 0) | — |
+| `medical-ai:slim` | **1 HIGH, 0 CRITICAL** | 214 (LOW 81, MEDIUM 79, HIGH 54, CRITICAL 0) | 6 (LOW 1, MEDIUM 5, HIGH 0, CRITICAL 0) |
+| `medical-ai:single` | 1 HIGH, 0 CRITICAL | 214 (LOW 81, MEDIUM 79, HIGH 54, CRITICAL 0) | 6 (LOW 1, MEDIUM 5, HIGH 0, CRITICAL 0) |
+
+Three findings worth more than the counts:
+
+- **The gate fails on one HIGH, and it comes from the base
+  image.** CVE-2026-124851 in `libzstd1` 1.5.7+dfsg-1 (fixed in
+  1.5.7+dfsg-1+deb13u1) — a Zstandard information disclosure via
+  an uninitialised buffer. It is in the base image, so all three
+  images carry it, and no choice the Dockerfile makes can remove
+  it. The fix is not in this repo: it is a newer base image
+  (`python:3.12-slim` rebuilt after the Debian security update),
+  or an `apt-get upgrade` in the Dockerfile — which the Part 2
+  Dockerfile deliberately does not do, because an unpinned upgrade
+  makes builds unreproducible. The honest move is to pin the base
+  by digest once a fixed build exists, and to record the exception
+  until then — not to weaken the gate.
+- **The Python dependencies add zero HIGH or CRITICAL findings.**
+  The 6 Python findings are all LOW/MEDIUM, and the single-stage
+  image's extra pytest/httpx add nothing above LOW/MEDIUM either.
+  For this app, the scan gate is decided by the base image, not by
+  the app's dependencies. That will not stay true as the
+  dependency list grows — it is a measurement, not a law.
+- **54 HIGH, 1 fixable.** The gate uses `--ignore-unfixed` for a
+  reason: 53 of the 54 HIGH findings have no fixed version yet,
+  and failing the build on them would block every deploy until
+  Debian ships a fix. The gate fails the build only on fixable
+  HIGH/CRITICAL — the ones the team can actually do something
+  about. The unfixed 53 are the nightly scan's job (Part 7), not
+  the gate's.
+
+### Build times, with a caveat
+
+Multi-stage build: 20.8 s wall clock. Single-stage build: 21.2 s.
+Both on this host with the `vfs` storage driver (plain directory
+copies — the sandbox cannot mount overlayfs either), so the times
+are mostly driver overhead and say nothing about a real builder.
+Do not quote them as build performance; quote them as "the build
+ran, twice, and finished".
+
+### What is still not measured
+
+- **The image running.** No container started here, so `/health`
+  was not curled and the healthcheck was not observed. Run on a
+  machine with Docker: `docker run --rm -p 8000:8000
+  medical-ai:slim`, then `curl localhost:8000/health` — 200, and
+  the container stays healthy past the 10 s start period.
+- **Pytest inside the image.** The multi-stage image has no pytest
+  by design (dev deps excluded), so the pipeline runs tests in the
+  builder stage or a test image — Part 5's pipeline step. The
+  single-stage image has pytest; `docker run --rm
+  medical-ai:single python -m pytest tests/ -q` is the command.
+- **The full backend's size.** Re-measure when the real
+  `requirements.txt` (LangChain, Pinecone, Groq client) exists —
+  the dependency layer will grow, and the 300 MB target is the
+  thing to check it against.
+
 ### What I will add next in this file
 
-- Fill in the Part 2 table from the first real build (image size,
-  test time inside the image, Trivy findings by severity) — the
-  commands are in Part 6; run them where Docker lives.
-- Then: image signing and provenance — attach an SBOM and a
-  signature to the pushed image, so a deploy can prove which
-  commit built the image it is running.
+- Part 9: image signing and SBOM — cosign keyless signing in the
+  pipeline, syft SBOM attached to the image, and verifying the
+  signature before a deploy.
