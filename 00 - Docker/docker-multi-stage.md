@@ -938,8 +938,145 @@ ran, twice, and finished".
   the dependency layer will grow, and the 300 MB target is the
   thing to check it against.
 
+## Part 9 — Signing the image and shipping an SBOM (2026-12-02)
+
+Part 7 put a Trivy gate in CI and a nightly scan on the deployed
+image; Part 8 measured the image for real.
+
+Both answer the same
+question — "is this image safe?" — and both have the same hole: they
+check the image that was built, not the image that is running. If
+someone swaps the image between the scan and the deploy, or the
+registry serves a different digest than the one CI approved, the
+scan is a certificate for an image nobody is running. Signing
+closes that gap: the signature says "this exact digest was built
+by this workflow from this commit", and the deploy refuses anything
+unsigned. The SBOM is the other half — a list of everything inside
+the image, so that when the next CVE lands, the question "are we
+affected?" is a lookup, not an investigation.
+
+### Signing with cosign, keyless, in GitHub Actions
+
+No long-lived key to guard: the workflow proves who it is with
+GitHub's OIDC token, and cosign signs the image digest with a
+short-lived certificate. The signature lives in the registry next
+to the image, not in a file somebody has to copy around.
+
+```yaml
+# .github/workflows/build.yml — after the image is pushed
+- uses: sigstore/cosign-installer@v3
+- name: Sign the image
+  run: |
+    cosign sign --yes \
+      ghcr.io/allen5288/medical-ai:${{ github.sha }}
+```
+
+Two things to notice. The signature is on the **digest**, not the
+tag — `cosign sign` resolves the tag to its digest and signs that,
+so retagging the image later does not move the signature to a
+different image. And the signing happens in the same job that
+built and scanned the image, right after the Trivy gate passes:
+an image that fails the scan is never signed, so "signed" means
+"scanned clean", not just "built".
+
+### Verifying before the deploy — and what "verify" actually checks
+
+Verification runs where the image is consumed, not where it is
+built: the deploy job, or the cluster's admission policy. It
+checks three things, and all three must pass:
+
+```bash
+cosign verify \
+  --certificate-identity-regexp 'https://github.com/Allen5288/.*' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+  ghcr.io/allen5288/medical-ai:${{ github.sha }}
+```
+
+- **The signature is valid** — the digest matches what was signed.
+- **The signer is the workflow** — the certificate identity is the
+  repo's Actions workflow, not any GitHub user with a cosign key.
+  The regexp pins it to this repo; a signature from another repo
+  fails the check.
+- **The issuer is GitHub's OIDC** — the certificate came from the
+  Actions identity provider, not a self-signed key somebody made
+  up this morning.
+
+If verification fails, the deploy stops. Not "warn and continue" —
+a warning the deploy ignores is a control that does not exist.
+The failure mode to design for is a deploy blocked by a good
+signature check (the image was rebuilt, the workflow changed);
+the fix is re-running the build, not skipping the check.
+
+### The SBOM: a list of everything inside the image
+
+An SBOM (Software Bill of Materials) is the ingredient list for
+the image: every package, every version, every source. Generate
+it with syft, from the same image the scan checked, and attach it
+to the image with cosign so it travels with the digest it
+describes:
+
+```bash
+# Generate from the built image — same digest the scan checked
+syft packages ghcr.io/allen5288/medical-ai:${{ github.sha }} \
+  -o spdx-json > sbom.spdx.json
+
+# Attach it to the image, so it cannot be separated from the digest
+cosign attach sbom --sbom sbom.spdx.json \
+  ghcr.io/allen5288/medical-ai:${{ github.sha }}
+```
+
+Why the SBOM earns its place next to the signature:
+
+- **The next CVE is a lookup, not an investigation.** When a CVE
+  lands in `libzstd1` — the one Part 8's scan already found in
+  the base image — the question "which of our images contain it?"
+  is answered by searching the SBOMs, not by rebuilding and
+  re-scanning every image.
+- **The scan and the SBOM agree.** Trivy can consume the SBOM
+  directly (`trivy sbom sbom.spdx.json`), so the scan result and
+  the shipped list describe the same packages. Two different
+  lists of "what is in this image" is how a vulnerable package
+  hides.
+- **The SBOM is signed too.** Attaching it with cosign means the
+  SBOM is part of the signed artifact — a tampered SBOM fails the
+  same verification as a tampered image.
+
+### What signing does not do
+
+- **It does not make a bad image good.** A signed image with a
+  known HIGH vulnerability is still vulnerable — the signature
+  says who built it, not that it is safe. The Trivy gate from
+  Part 7 is still the check that decides whether the image is
+  signed at all.
+- **It does not prove the code is correct.** The signature chains
+  back to a commit, and the commit is only as good as the review
+  that approved it. Supply-chain security proves provenance, not
+  quality.
+- **It does not survive a sloppy workflow.** If the build job can
+  be triggered by a pull request from a fork, the signer is still
+  "the workflow" — and an attacker who can run the workflow can
+  get a valid signature on a malicious image. The signing step
+  belongs in the job that only runs on pushes to main, after
+  review, never in a PR build.
+
+### The pipeline, end to end, as it stands now
+
+```text
+push to main
+  → build multi-stage image (Part 2, measured Part 8)
+  → Trivy gate: HIGH/CRITICAL, --ignore-unfixed (Part 7)
+  → sign the digest with cosign, keyless OIDC (this part)
+  → generate the SBOM with syft, attach it to the image (this part)
+  → deploy only after cosign verify passes (this part)
+  → nightly Trivy scan of the deployed image (Part 7)
+```
+
+Each step's output is the next step's input, and the signature is
+what ties them to one digest. Remove any one step and the chain
+has a gap a substitution can fit through.
+
 ### What I will add next in this file
 
-- Part 9: image signing and SBOM — cosign keyless signing in the
-  pipeline, syft SBOM attached to the image, and verifying the
-  signature before a deploy.
+- Part 10: pinning digests + reproducible builds — the same image,
+  byte for byte, from the same commit, so a rebuild is a proof
+  instead of a hope.
