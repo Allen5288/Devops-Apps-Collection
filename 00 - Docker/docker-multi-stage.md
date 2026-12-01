@@ -942,7 +942,6 @@ ran, twice, and finished".
 
 Part 7 put a Trivy gate in CI and a nightly scan on the deployed
 image; Part 8 measured the image for real.
-
 Both answer the same
 question — "is this image safe?" — and both have the same hole: they
 check the image that was built, not the image that is running. If
