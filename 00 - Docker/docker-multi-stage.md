@@ -1074,8 +1074,189 @@ Each step's output is the next step's input, and the signature is
 what ties them to one digest. Remove any one step and the chain
 has a gap a substitution can fit through.
 
+## Part 10 — Pinning digests and reproducible builds (2026-12-03)
+
+Part 9 made the signature meaningful by tying it to a digest: the
+deploy runs exactly the image CI scanned and signed. But look at
+the Dockerfile Part 2 wrote — every stage starts with
+`FROM python:3.12-slim`. That is a tag, and a tag is a pointer
+that moves.
+Rebuild next week and `python:3.12-slim` is a newer
+Python patch release on a newer Debian snapshot, with different
+system packages inside. The image still builds, the tests still
+pass, and the thing running in production is not the thing that
+was scanned last week — it is a different image that happens to
+share a name. Pinning the digest closes that gap: the Dockerfile
+names the exact image, byte for byte, and a rebuild of the same
+commit produces the same image, or the difference is visible
+instead of silent.
+
+### Why tags move, and why that matters here
+
+A tag is a label the publisher re-points on every release.
+`python:3.12-slim` today is one digest; after the next security
+update it is another, with a different `libzstd1` — the package
+Part 8's scan already flagged — possibly fixed, possibly replaced
+by a new one. Three consequences:
+
+- **The scan result stops describing the image.** Part 7's Trivy
+gate passed on Monday's digest. A rebuild on Friday pulls a
+different base, and the gate's verdict from Monday says nothing
+about it. The pipeline in Part 9 signs the new digest, but the
+scan that justified the signature was for the old one — unless
+the scan runs on every build, which it does in Part 5's
+pipeline, and the point is that the rebuild should not be a
+surprise at all.
+- **"It worked on my machine" becomes "it worked last Tuesday."**
+A bug that appears in production but not in dev may be a base
+image difference, not an application difference — and it is the
+hardest kind to debug, because nothing in the repo changed.
+- **Rollbacks stop being rollbacks.** Rolling back to last week's
+tag pulls this week's digest. The only rollback that means
+anything is a rollback to a digest.
+
+### Pinning: name the digest, not the tag
+
+Get the digest of the base image first — never type one from
+memory, and never copy one from a blog post:
+
+```bash
+docker buildx imagetools inspect python:3.12-slim
+# or: docker pull python:3.12-slim   # the output prints the digest
+```
+
+Then pin it in the Dockerfile, in **both** stages. Pinning only
+the runtime stage leaves the build environment drifting, and the
+build environment is where the compiled dependencies come from:
+
+```dockerfile
+# ---- Stage 1: build ----
+FROM python:3.12-slim@sha256:<digest from imagetools inspect> AS builder
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir --target /app/deps -r requirements.txt
+
+# ---- Stage 2: runtime ----
+FROM python:3.12-slim@sha256:<digest from imagetools inspect>
+WORKDIR /app
+COPY --from=builder /app/deps /app/deps
+COPY . .
+```
+
+Two details. First, the tag stays in the line before the `@` —
+`python:3.12-slim@sha256:...` — so a human reading the file still
+knows what the image is; the digest is what Docker actually
+pulls. Second, the two stages can pin **different** digests if
+the builder and the runtime need different bases, but for this
+app they are the same image, so one digest serves both — and one
+digest is one thing to update, not two.
+
+### What pinning does not fix: the application dependencies
+
+The digest pins the base image. It says nothing about what `pip
+install` pulls inside it. A `requirements.txt` that says
+`requests` with no version moves exactly the way the tag did —
+next week's build gets a newer `requests`, and the image digest
+changes for a reason no one recorded. The pin has to happen at
+both layers:
+
+- **Base image:** the digest, in the Dockerfile (this part).
+- **Application dependencies:** a lockfile — `uv.lock` for this
+app, or a `requirements.txt` with every package pinned to an
+exact version. Part 2's Dockerfile already copies `uv.lock`;
+the point is that the lockfile must be committed and the build
+must use it (`uv sync --frozen`), or the lockfile is decoration.
+
+Pin one layer and not the other, and the build still drifts — it
+just drifts from a place nobody is looking.
+
+### Reproducible builds: the same commit, the same digest
+
+A pinned base and a lockfile make the *inputs* identical. A
+reproducible build makes the *output* identical too: build the
+same commit twice, and the image digest is the same both times.
+The things that break that are almost always timestamps:
+
+- **Image metadata.** Docker stamps the image with a build time.
+Set `SOURCE_DATE_EPOCH` from the commit time, so two builds of
+the same commit stamp the same time:
+  ```bash
+  export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+  docker buildx build --build-arg SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH .
+  ```
+  BuildKit honours `SOURCE_DATE_EPOCH` for the image's created
+  timestamp. The commit time is the right value — it is the one
+  timestamp that is the same for everyone building this commit.
+- **Files created during the build.** Anything that embeds the
+wall-clock time — a generated version file, a log line baked
+into the image — breaks reproducibility. The fix is the same
+one: derive the time from the commit, never from `date`.
+- **Downloads that move.** A `curl` of an unpinned binary in the
+Dockerfile is a tag by another name. If the Dockerfile must
+download something, pin the version in the URL and verify the
+checksum, or the digest check below will catch it — that is
+what the check is for.
+
+### The determinism check: build twice, compare digests
+
+Reproducibility is a claim; the check is two builds:
+
+```bash
+docker buildx build --no-cache --iidfile /tmp/build-a.iid -t medical-ai:check .
+docker buildx build --no-cache --iidfile /tmp/build-b.iid -t medical-ai:check .
+diff /tmp/build-a.iid /tmp/build-b.iid && echo "reproducible"
+# or compare what the registry sees:
+docker images --digests medical-ai
+```
+
+`--no-cache` matters: a cached layer is not a rebuild, and the
+check would pass for the wrong reason. If the digests differ, do
+not shrug and ship the second one — the difference is a real
+input that moved (a timestamp, an unpinned download, a lockfile
+that was not actually frozen), and finding it is the point of the
+check. Run this in CI on every push to main: a build that is not
+reproducible is a build whose provenance cannot be verified, and
+Part 9's signature is only as good as the provenance behind it.
+
+### Keeping pinned digests fresh: Renovate / Dependabot
+
+A pinned digest goes stale — that is the point. The update must
+be an explicit, reviewed change, not a silent drift. Both tools
+handle it:
+
+- **Dependabot**, `docker` ecosystem, watches the Dockerfile and
+opens a PR when the pinned image has a new digest. The PR
+re-runs the pipeline — Trivy gate (Part 7), signing (Part 9) —
+so a base-image update is a scanned, signed change.
+- **Renovate**, dockerfile manager, does the same and also covers
+digests pinned in other places (GitHub Actions versions, for
+example). Either tool is fine; pick one and let it own the
+updates. What must not happen is a human editing a digest by
+hand every month — that is how a digest gets copied wrong, and
+a wrong digest fails loudly at build time, which is at least
+honest.
+
+### The pipeline, end to end, as it stands now
+
+```text
+push to main
+  → build multi-stage image from pinned digests + lockfile (Parts 2, 10)
+  → determinism check: build twice, digests must match (this part)
+  → Trivy gate: HIGH/CRITICAL, --ignore-unfixed (Part 7)
+  → sign the digest with cosign, keyless OIDC (Part 9)
+  → generate the SBOM with syft, attach it to the image (Part 9)
+  → deploy only after cosign verify passes (Part 9)
+  → nightly Trivy scan of the deployed image (Part 7)
+  → Renovate / Dependabot opens a PR when a pinned digest has an update (this part)
+```
+
+The signature from Part 9 now means something stronger than
+"this digest was built by this workflow": with the digest pinned
+in the repo and the build reproducible, the digest in the deploy
+is the digest in the commit, and anyone can rebuild that commit
+and check. A rebuild is a proof instead of a hope.
+
 ### What I will add next in this file
 
-- Part 10: pinning digests + reproducible builds — the same image,
-  byte for byte, from the same commit, so a rebuild is a proof
-  instead of a hope.
+- Part 11: multi-arch images — one tag for amd64 + arm64, and
+  what breaks when the build runs on the wrong architecture.
