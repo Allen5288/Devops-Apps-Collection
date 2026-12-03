@@ -1256,7 +1256,289 @@ in the repo and the build reproducible, the digest in the deploy
 is the digest in the commit, and anyone can rebuild that commit
 and check. A rebuild is a proof instead of a hope.
 
+
+
+## Part 11 — Multi-arch images: one tag, two architectures (2026-12-04)
+
+Part 10 made one digest mean one build. This part is about the
+fact that "one build" was only ever one architecture: everything
+so far was built and measured on amd64. The developers on Apple
+Silicon Macs run arm64, the CI runners run amd64, and the Azure
+Container Apps in Part 4 run amd64. One tag has to serve both,
+or someone pulls an image their machine cannot run.
+
+### The symptom: `exec format error`
+
+Pull an amd64-only image on an arm64 host and try to run it:
+
+```text
+exec /usr/local/bin/python: exec format error
+```
+
+The container starts, the kernel looks at the binary, and the
+binary is for the wrong CPU. Nothing in the Dockerfile is wrong
+and nothing in the app is wrong — the tag simply holds one
+architecture, and this host is the other one. The confusing
+version is the silent one: Docker Desktop can run the wrong
+arch under emulation, so the image appears to work on a dev
+machine and only fails when it deploys somewhere without the
+emulator. An error you can see is better than a slowness you
+cannot explain, and both are the same root cause: the tag did
+not say which architectures it covers, because it only covered
+one.
+
+### The manifest: one tag, one image per architecture
+
+A multi-arch tag is not one image. It is a manifest list: the
+tag points at a list, and the list points at one image digest
+per architecture. The registry serves the entry that matches
+the machine asking:
+
+```bash
+docker buildx imagetools inspect python:3.12-slim
+# Digest: sha256:<the manifest-list digest>
+# Manifests:
+#   Name:      python:3.12-slim@sha256:<digest>
+#   MediaType: application/vnd.oci.image.index.v1+json
+#   Platform:  linux/amd64
+#   Name:      python:3.12-slim@sha256:<digest>
+#   MediaType: application/vnd.oci.image.index.v1+json
+#   Platform:  linux/arm64
+```
+
+Two things follow from that shape. First, a node pulls only its
+own architecture's image — the arm64 host downloads the arm64
+entry, never the amd64 one, so deploy bandwidth does not double
+when the tag gains a second architecture. Second, the digest in
+`FROM python:3.12-slim@sha256:...` (Part 10) has to be the
+manifest-list digest, the one at the top of that output — not
+one of the per-architecture digests underneath it. A
+per-architecture digest is one arch only: pin that, and the
+other arch's build resolves to the wrong image or fails. Pin
+the list, and BuildKit picks the right entry per platform.
+
+### Building for two architectures: buildx and builders
+
+The default `docker` driver builds for the host architecture
+only. Multi-arch needs BuildKit's `buildx` with a builder that
+knows about more than one platform:
+
+```bash
+docker buildx create --name multi --use
+docker buildx inspect --bootstrap
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t medical-ai:multi --push .
+```
+
+Three details. First, `--push` is not optional here: a
+multi-arch build cannot be loaded into the local daemon
+(`--load` holds one image, and a manifest list is not one
+image), so the output has to go to a registry. Second, the
+builder has to exist before the build — `create --use` makes
+it, `inspect --bootstrap` starts it. Third, the platforms are
+named, not discovered: `--platform linux/amd64,linux/arm64`
+is the whole list, and forgetting one is how a tag quietly
+loses an architecture.
+
+### Emulation vs native builders: the real trade-off
+
+A builder builds each architecture somehow, and there are two
+ways: emulate the other arch on one machine, or build each arch
+on a machine of that arch.
+
+- **Emulation (QEMU).** The builder runs the other
+  architecture's binaries through QEMU, so one amd64 runner
+  can build the arm64 image. In GitHub Actions that is one
+  step, `docker/setup-qemu-action`, before the buildx step
+  Part 5 already has. It works, and for a pure-Python app like
+  this one it usually works fine — but the whole build runs
+  through an emulator, so it is noticeably slower than a
+  native build, and some things fail under emulation that pass
+  natively: a compiled dependency that assumes the host arch, a
+  test that reads CPU details, a build step that downloads a
+  binary for the wrong arch. An emulated build that passes is
+  still a real build; an emulated test that fails may be
+  telling you about the emulator, not the code.
+- **Native builders.** Each architecture builds on its own
+  machine: a matrix job (one runner per arch, each pushing its
+  arch's image), joined into one tag with
+  `docker buildx imagetools create -t medical-ai:multi
+  medical-ai:multi-amd64 medical-ai:multi-arm64` — or a cloud
+  builder that provisions both. Slower to set up, faster to
+  run, and the failure modes are the app's own, not the
+  emulator's.
+
+The rule: build native where you can, emulate only as a
+fallback. For this app the pragmatic split is the one Part 5's
+pipeline already implies — tests run on the runner's own arch
+(see below), and the multi-arch build is for the tag that
+deploys, not for every pull request.
+
+### Platform-specific base images: the Dockerfile usually needs no change
+
+`python:3.12-slim` already ships both architectures — the
+`imagetools inspect` output above lists amd64 and arm64. The
+Dockerfile from Part 2 needs no platform line at all, and adding
+one would be a bug: `FROM --platform=linux/amd64 python:3.12-slim`
+pins the whole build to amd64, and the arm64 entry silently
+becomes an amd64 image. The risk is not the base image, it is
+what the Dockerfile installs into it:
+
+- **An arch-specific download.** A `curl` of a binary with
+  `x86_64` in the URL fetches the amd64 binary on both builds,
+  and the arm64 image then carries a binary it cannot run.
+  The fix is a per-arch URL (BuildKit's `TARGETARCH` build
+  arg: `ARG TARGETARCH` then pick the download by its value),
+  or a package the package manager resolves per arch.
+- **A wheel with no arm64 build.** `pip install` resolves
+  wheels per architecture. A package that only publishes amd64
+  wheels falls back to building from source on arm64 — which
+  needs a compiler in the builder stage, or the build fails.
+  The failure is loud, which is honest: it says the dependency
+  does not support the second architecture, and the answer is a
+  different version or a different package, not a flag.
+- **A test that assumes the arch.** Anything that reads
+  `platform.machine()` or `/proc/cpuinfo` and asserts on it
+  will pass on one arch and fail on the other. The Part 5 test
+  job runs `pytest` inside the image on the runner's arch, so
+  it only ever tests one — which is the next section's point.
+
+### The pipeline change: test one arch, push both
+
+Part 5's workflow already sets up Buildx in both jobs. The
+change for multi-arch is small, and the constraint is the test
+job: `docker run ... pytest` runs the image, and a multi-arch
+image cannot be loaded into the runner's daemon, so the test
+job keeps building single-arch for the runner (`load: true`,
+unchanged), and only the push job builds both:
+
+```yaml
+      # build-test-scan job: unchanged, except the QEMU step is
+      # not needed here — it tests the runner's own arch.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # push-and-deploy job: add QEMU, add platforms.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build and push (SHA + latest, both architectures)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+```
+
+The honest gap in that shape: the arm64 image is built but
+never test-run in CI — the tests ran on the amd64 image. The
+Dockerfile is the same, and the pure-Python app has no
+arch-specific code, so the risk is small, but it is not zero:
+the arm64 entry is the one artefact in the pipeline that ships
+untested. The fix, when it matters, is a second test job on an
+arm64 runner (GitHub now offers them), running the same
+`docker run ... pytest` against the arm64 build. Until then,
+the first arm64 run after deploy is the test — say so in the
+deploy notes, don't pretend CI covered it.
+
+### Size and cost: what doubles, and what does not
+
+Part 8 measured the amd64 multi-stage image for real:
+130,291,716 bytes on disk (~130 MB), against a 119,430,474-byte
+(~119 MB) base image floor. The arm64 build of the same
+Dockerfile was **not measured here** — there is no Docker
+daemon in this environment, containers cannot start here, and
+a multi-arch build cannot be faked by hand. The number to fill
+in, where Docker lives:
+
+```bash
+docker buildx imagetools inspect medical-ai:multi
+# lists each architecture's image with its size — compare the
+# arm64 entry with the amd64 one above.
+docker manifest inspect -v medical-ai:multi
+# the same list, with the per-arch digests.
+```
+
+What can be said without the measurement: registry storage
+roughly doubles (two images under one tag, each near the same
+size — the layers differ only where the architecture does), a
+node pulls only its own entry so deploy bandwidth does not
+double, and the real cost is build minutes. An emulated
+arm64 build takes significantly longer than the native amd64
+one; native builders keep it near single-arch time. At the
+volumes in this file that is CI minutes, not a new bill — the
+Consumption-plan deploy in Part 4 does not care how many
+architectures the tag holds.
+
+### Signing and the SBOM, per arch (Part 9, extended)
+
+Part 9 signs a digest and attaches an SBOM. With two
+architectures there are three digests, not one: the manifest
+digest and one image digest per arch. Sign the manifest, not
+one arch:
+
+```bash
+cosign sign --yes medical-ai:multi@sha256:<manifest digest>
+cosign verify medical-ai:multi@sha256:<manifest digest>
+# verifying the tag checks the manifest, which covers both entries.
+syft medical-ai:multi --platform linux/amd64 -o spdx-json > sbom-amd64.json
+syft medical-ai:multi --platform linux/arm64 -o spdx-json > sbom-arm64.json
+```
+
+A signature on the amd64 digest alone says nothing about the
+arm64 image — and the arm64 image is the one CI never
+test-ran. The SBOM is per arch for the same reason: the two
+images share the Python dependencies, but a compiled package
+can differ between them, and the SBOM is supposed to describe
+what is actually inside each image.
+
+### The determinism check, per arch (Part 10, extended)
+
+Part 10's check — build twice, digests must match — now runs
+once per architecture: the amd64 build twice, the arm64 build
+twice, and the manifest digest compared too. A pinned digest
+that drifted on one arch only is the same failure as a drift
+anywhere else: a real input moved, and finding it is the point
+of the check. The pin itself is the manifest-list digest (see
+above) — one digest in the Dockerfile, two images behind it.
+
+### The pipeline, end to end, as it stands now
+
+```text
+push to main
+  → build multi-stage image from pinned digests + lockfile (Parts 2, 10)
+  → determinism check: build twice per arch, digests must match (Parts 10, 11)
+  → Trivy gate: HIGH/CRITICAL, --ignore-unfixed (Part 7)
+  → sign the manifest digest with cosign, keyless OIDC (Parts 9, 11)
+  → generate one SBOM per arch with syft, attach it to the image (Parts 9, 11)
+  → push both architectures under one tag (this part)
+  → deploy only after cosign verify passes (Part 9)
+  → nightly Trivy scan of the deployed image (Part 7)
+  → Renovate / Dependabot opens a PR when a pinned digest has an update (Part 10)
+```
+
 ### What I will add next in this file
 
-- Part 11: multi-arch images — one tag for amd64 + arm64, and
-  what breaks when the build runs on the wrong architecture.
+- Part 12: registry cache for multi-arch builds — the `type=gha`
+  cache in Part 5 is per runner and per arch, so a two-arch
+  build redoes work the other arch already did; a registry
+  cache (`--cache-from/--cache-to type=registry`) is shared
+  across builders, and is what keeps the emulated arm64 build
+  from dominating CI time.
