@@ -1534,11 +1534,191 @@ push to main
   → Renovate / Dependabot opens a PR when a pinned digest has an update (Part 10)
 ```
 
+## Part 12 — Registry cache for multi-arch builds (2026-12-05)
+
+Part 11 made one tag cover two architectures, and Part 5's cache
+made a single-arch rebuild fast. Put the two together and the
+cache stops working the way Part 5 promised — not because the
+cache is broken, but because the cache Part 5 built was never
+shared across architectures in the first place.
+
+### Why the Part 5 cache is per runner and per arch
+
+The `type=gha` cache from Part 5 stores build layers in the
+GitHub Actions cache, which is scoped to the repository and the
+runner that wrote it. Two facts follow, and both hurt a
+multi-arch build:
+
+- **Per runner.** A cache written by one runner is not
+  guaranteed to be visible to another. A workflow that builds
+  amd64 on one runner and arm64 on another — or the same runner
+  on a different day, after the cache was evicted — starts cold.
+- **Per arch.** Buildx builds each architecture as a separate
+  build, and each build writes its own cache entries. The amd64
+  build caches the layers it produced; the arm64 build cannot
+  reuse them, because a compiled layer for one CPU is not the
+  same bytes as the same layer for another. The two builds redo
+  the work the other already did — same Dockerfile, same
+  dependencies, same steps, twice — and the arm64 half runs
+  under QEMU emulation, which is where the time goes.
+
+The result is the failure Part 11 named but did not fix: the
+emulated arm64 build dominates CI time. Part 5's cache made the
+amd64 rebuild fast; it never made the arm64 rebuild fast, because
+the arm64 build never had a cache to read.
+
+### The registry cache: one cache, shared across builders
+
+A registry cache stores the build layers as an image in a
+container registry, and every builder — any runner, any
+architecture — reads from the same place:
+
+```yaml
+# .github/workflows/build.yml — the cache lines change, nothing else
+- name: Build and push
+  uses: docker/build-push-action@v6
+  with:
+    context: .
+    platforms: linux/amd64,linux/arm64
+    push: true
+    tags: ghcr.io/allen5288/medical-ai:latest
+    cache-from: type=registry,ref=ghcr.io/allen5288/medical-ai:buildcache
+    cache-to: type=registry,ref=ghcr.io/allen5288/medical-ai:buildcache,mode=max
+```
+
+Two lines change from the Part 5 workflow: `cache-from` and
+`cache-to` point at a registry image instead of `type=gha`. The
+`ref` is the cache image — a separate tag, `buildcache`, that
+holds layers and nothing else. It is not deployed, not scanned
+by the Part 7 nightly job, and not signed by the Part 9 cosign
+step; it is scaffolding, and it is named like scaffolding so
+nobody mistakes it for a release. The `mode=max` is the part
+that matters, and it is the part most people get wrong.
+
+### `mode=max` vs `mode=min`, and the storage it costs
+
+| Mode | What is cached | When it wins | What it costs |
+|---|---|---|---|
+| `mode=min` (the default) | Only the layers in the final image | The final image rarely changes shape | Small cache, but intermediate layers are rebuilt every time |
+| `mode=max` | Every layer, including intermediate build stages | A dependency install or compile step changes rarely but is slow | A larger cache image — every intermediate layer is stored |
+
+`mode=min` caches the layers that end up in the image and drops
+the rest. For a multi-stage build like Part 2's, that means the
+builder stage — the `pip install`, the compile, the slow part —
+is not cached, because it is not in the final image. The rebuild
+re-runs exactly the step the cache was supposed to save.
+`mode=max` caches everything, including the builder stage, so a
+rebuild that changes only the last `COPY` reuses the whole
+dependency install. That is the saving that matters here: the
+emulated arm64 compile is the slow step, and `mode=max` is what
+keeps it from running again.
+
+The price is storage. A `mode=max` cache image is roughly the
+size of the full build context plus every intermediate layer —
+larger than the image itself, and it grows with every build that
+adds a layer. A registry charges for that storage, and a cache
+that is never pruned grows until someone notices the bill. The
+honest trade-off: `mode=max` buys CI minutes with registry
+storage, and whether that is a good trade depends on which one
+costs more in your account.
+
+### Cache key discipline: one cache per branch, or one shared main cache
+
+A cache is only as good as its key, and the registry cache's key
+is the `ref` — the tag. Two disciplines, and the choice is the
+same one as the Part 5 branch cache:
+
+- **One cache image per branch.** `buildcache-<branch>` keeps
+  each branch's cache separate, so a feature branch that changes
+  a dependency does not poison `main`'s cache with layers `main`
+  will never use. The cost is a cache per branch, and a cold
+  cache the first time a branch builds.
+- **One shared `main` cache.** Every branch reads the `main`
+  cache and writes its own layers back only if the workflow is
+  told to. A feature branch gets a warm cache on its first build
+  — the common layers are already there — and `main` stays the
+  source of truth. The risk is a branch writing a bad layer into
+  the shared cache, so the write is usually restricted to `main`
+  and the branches read only.
+
+The practical shape, and the one this workflow uses: branches
+read the `main` cache, only `main` writes it. A feature branch
+builds fast on the first try, and a bad layer from a branch can
+never land in the cache `main` depends on. Buildx stores the
+per-arch layers under the same `ref`, so one cache tag covers
+both architectures — the same shape as Part 11's manifest.
+
+### The emulated arm64 build, and what the cache actually saves
+
+The arm64 build is slow for one reason: it runs under QEMU
+emulation on an amd64 runner, and emulation makes a compile
+step several times slower than the same step natively. The
+registry cache does not make emulation faster. It makes the
+emulated step unnecessary on most builds — the compiled layer is
+already in the cache, so the build skips it and only runs the
+steps whose inputs changed. The saving is proportional to how
+little changed: a rebuild that touches only the application code
+reuses the dependency install and the compile, and the emulated
+part shrinks to the final copy and packaging.
+
+What the cache does not do: it does not help the first build of a
+new architecture, it does not help a build where the base image
+digest changed (Part 10's pin moved, so every layer below it is
+invalid), and it does not make the cache itself free — pulling
+the cached layers over the network still takes time, and on a
+fast runner with a slow registry the pull can cost more than the
+rebuild it saves. The cache is a trade, not a cure.
+
+### What to measure — and the honest note on timings
+
+No timings were measured for this part in this environment — the
+builds here run where Docker lives, not where this note is
+written, and inventing a "before and after" number would be
+worse than giving none. The measurement is simple, and it is
+worth doing on the first build after the cache lands:
+
+```bash
+# Build minutes before and after, from the workflow run history:
+# the Actions tab shows the duration of each run — compare the
+# last five runs on main before the cache with the first five
+# after it, per architecture if the workflow splits them.
+
+# Time a rebuild that changes only the application code:
+time docker buildx build --platform linux/amd64,linux/arm64 \
+  --cache-from type=registry,ref=ghcr.io/allen5288/medical-ai:buildcache \
+  --cache-to type=registry,ref=ghcr.io/allen5288/medical-ai:buildcache,mode=max \
+  --push -t ghcr.io/allen5288/medical-ai:latest .
+
+# What the cache is costing in storage:
+docker buildx imagetools inspect ghcr.io/allen5288/medical-ai:buildcache
+# and the registry's usage page for the repository, month on month.
+```
+
+Three numbers, and only three: build minutes per run before and
+after, the wall-clock time of a code-only rebuild, and the size
+of the `buildcache` image over a month. If build minutes do not
+fall, the cache is not being read — check that the `ref` matches
+between `cache-from` and `cache-to`, and that the branch writing
+the cache is the branch you think it is.
+
+### The pipeline, end to end, as it stands now
+
+```text
+push to main
+  → build multi-stage image from pinned digests + lockfile (Parts 2, 10)
+  → determinism check: build twice per arch, digests must match (Parts 10, 11)
+  → Trivy gate: HIGH/CRITICAL, --ignore-unfixed (Part 7)
+  → sign the manifest digest with cosign, keyless OIDC (Parts 9, 11)
+  → generate one SBOM per arch with syft, attach it to the image (Parts 9, 11)
+  → push both architectures under one tag (Part 11)
+  → registry cache: read + write buildcache, mode=max, main writes only (this part)
+  → deploy only after cosign verify passes (Part 9)
+  → nightly Trivy scan of the deployed image (Part 7)
+  → Renovate / Dependabot opens a PR when a pinned digest has an update (Part 10)
+```
+
 ### What I will add next in this file
 
-- Part 12: registry cache for multi-arch builds — the `type=gha`
-  cache in Part 5 is per runner and per arch, so a two-arch
-  build redoes work the other arch already did; a registry
-  cache (`--cache-from/--cache-to type=registry`) is shared
-  across builders, and is what keeps the emulated arm64 build
-  from dominating CI time.
+- Part 13: pruning the registry cache — cache growth, what the
+  `buildcache` image costs month on month, and the retention rule
+  that keeps it from growing without bound.
