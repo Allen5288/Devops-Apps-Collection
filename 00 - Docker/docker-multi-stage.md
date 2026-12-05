@@ -1717,8 +1717,169 @@ push to main
   → Renovate / Dependabot opens a PR when a pinned digest has an update (Part 10)
 ```
 
+## Part 13 — Pruning the registry cache (2026-12-06)
+
+Part 12 wired the registry cache in: every build reads and writes
+the `buildcache` image, `mode=max`, main writes only. It works —
+build minutes fell, code-only rebuilds are fast. But a cache that
+is only ever written to is a cache that grows without bound, and
+this part is the other half of the deal: what the cache costs
+month on month, and the retention rule that keeps it from growing
+forever.
+
+### What the cache costs, and why it grows
+
+Registry storage is billed per GiB-month, and a `mode=max` cache
+is the fastest-growing object in the registry. Every layer of
+every stage is cached, and every push that changes a layer adds a
+new cache entry — the old entry is not replaced, it is kept,
+because a build on another branch might still need it. A month of
+daily builds on two architectures is a month of layer history,
+and the `buildcache` image quietly becomes one of the largest
+things you pay for. It does not show up as a line item you
+recognise — it shows up as storage that grows a little every week
+and never comes back down.
+
+The first step is to measure it, not to guess. The size is
+readable from the registry, the same way Part 6 read the size of a
+base image from the Docker Hub API:
+
+```bash
+# How big is the cache right now, and how fast is it growing?
+# Run where Docker lives; the registry bills what this reports.
+docker buildx imagetools inspect <registry>/<image>:buildcache \
+  --format '{{ json .Manifest }}' | python3 -c \
+  "import json, sys; print(sum(l['size'] for l in json.load(sys.stdin)['layers']))"
+```
+
+That number, once a week, is the whole measurement: the size this
+week, the size last week, and the difference. If the difference is
+roughly the size of one build's changed layers, the cache is doing
+what it should. If it grows by a full image a week, something is
+defeating the cache — usually a layer that changes on every build
+(a timestamp, a build date baked into a file) and invalidates
+everything above it. Fix that layer before pruning anything; a
+cache that grows because it never hits is not a retention problem,
+it is a build problem, and Part 2's layer-ordering rules are where
+it gets fixed.
+
+### The retention rule
+
+Buildx has no prune command for a registry cache, so the rule has
+to be enforced by something else. The rule itself is two numbers,
+and both come from the bill, not from a blog post:
+
+- **A time rule:** cache entries older than 30 days go. Thirty
+  days covers a monthly release cycle and a holiday — a branch
+  that has not built in a month is not going to benefit from a
+  warm cache, and its layers are the ones that cost the most to
+  keep for the least return.
+- **A size rule:** the cache is capped at a size you choose from
+  the storage line on the bill. Pick the number by working
+  backwards: how many GiB-months is a faster build worth? If the
+  cache saves ten build-minutes a run and a run happens twenty
+  times a month, the cache is worth the minutes it saves, and
+  nothing more. A cache bigger than that is storage you are
+  paying for twice — once to store it, once in the pull time to
+  read it.
+
+Which branches keep a cache is the third part of the rule, and it
+follows from Part 12: main writes the cache, and main is the
+branch that benefits from it. A feature branch that lives for two
+days does not need its own cache history — it reads main's cache
+and writes nothing. The retention rule is therefore per-branch:
+main's cache is kept to the time and size rules, and a feature
+branch's cache, if one exists at all, is deleted when the branch
+is deleted. A CI job on branch deletion that deletes the branch's
+cache tag is a dozen lines and removes the largest source of
+stale entries — dead branches — at the moment they die.
+
+### How to actually prune it
+
+There are three ways, in order of preference:
+
+1. **Rebuild the cache from scratch, on a schedule.** A weekly
+   build with `cache-to: type=registry,ref=...:buildcache,mode=max`
+   and no `cache-from` writes a fresh cache containing only the
+   layers the current build needs. The old entries are orphaned
+   — the registry still stores them until they are deleted, but
+   no build reads them, and the next step removes them. This is
+   the simplest option because it uses the same build the team
+   already runs; the cost is one cold-cache build a week, which
+   is the price of a bounded cache.
+2. **Delete the cache image by tag, via the registry API.** Most
+   registries expose a delete endpoint (or a tool like `crane`
+   that wraps it). Delete the `buildcache` tag, then rebuild it
+   with the next main build. Note the precondition: the registry
+   must have deletion enabled — some registries disable it by
+   default, and the delete call will fail silently or be refused.
+   Check that before relying on it, and do not discover it during
+   a release.
+3. **Tag the cache per branch and delete stale tags.** The
+   `cache-to` ref takes a tag, so a branch's cache can live at
+   `<image>:buildcache-<branch>`. A scheduled job lists the tags,
+   compares them against live branches, and deletes the ones
+   whose branch is gone. This is the most precise option and the
+   most machinery — worth it when the repo has many short-lived
+   branches, overkill for a repo with one long-lived branch.
+
+Whichever way is chosen, two safety rules apply. Never prune the
+cache a release build needs in the middle of a release — prune on
+a schedule (weekly, off-peak), not on every push, and never as a
+step in the release pipeline. And keep the last-known-good cache
+tag as a fallback: before a prune, the current `buildcache` tag is
+copied to `buildcache-backup`, so a bad prune is a re-tag away
+from recovery instead of a cold rebuild during an incident.
+
+### The trade-off, measured
+
+Pruning too aggressively costs build minutes: a cold cache means
+every layer rebuilds, and the next main build after a prune is the
+slowest build of the week. Pruning too little costs storage. The
+number that decides between them is Part 12's three numbers —
+build minutes per run before and after, the wall-clock time of a
+code-only rebuild, and the size of the `buildcache` image over a
+month. After a prune, watch the first two: if build minutes double
+and stay doubled, the retention window is too short, and the
+prune threw away layers the next build needed. If they barely
+move, the prune was free, and the window can be shorter. The
+storage number is the one that justifies the prune in the first
+place — if it does not fall, the prune did not work, and the cause
+is usually that the registry keeps deleted layers until a garbage
+collection runs. Some registries garbage-collect on a schedule of
+their own; the delete is not the reclaim, and the bill is the
+proof, not the API response.
+
+### The pipeline, end to end, as it stands now
+
+```text
+push to main
+  → build multi-stage image from pinned digests + lockfile (Parts 2, 10)
+  → determinism check: build twice per arch, digests must match (Parts 10, 11)
+  → Trivy gate: HIGH/CRITICAL, --ignore-unfixed (Part 7)
+  → sign the manifest digest with cosign, keyless OIDC (Parts 9, 11)
+  → generate one SBOM per arch with syft, attach it to the image (Parts 9, 11)
+  → push both architectures under one tag (Part 11)
+  → registry cache: read + write buildcache, mode=max, main writes only (Part 12)
+  → weekly cache prune: rebuild the cache from scratch, delete stale branch tags (this part)
+  → deploy only after cosign verify passes (Part 9)
+  → nightly Trivy scan of the deployed image (Part 7)
+  → Renovate / Dependabot opens a PR when a pinned digest has an update (Part 10)
+```
+
+### The test for this part
+
+Three numbers, and only three: the `buildcache` size before and
+after the first prune, the build minutes on the next main build
+after the prune, and the storage line on the next registry bill.
+If the size does not fall, the delete did not reclaim anything —
+check the registry's garbage collection. If build minutes stay
+high after the prune, the retention window is too short. If the
+bill does not move, the cache was never the expensive part, and
+the retention rule can relax.
+
 ### What I will add next in this file
 
-- Part 13: pruning the registry cache — cache growth, what the
-  `buildcache` image costs month on month, and the retention rule
-  that keeps it from growing without bound.
+- Part 14: cache invalidation — when a cached layer goes stale
+  and how to bust it deliberately: the `--no-cache` decision, and
+  the layer that lies about being unchanged.
