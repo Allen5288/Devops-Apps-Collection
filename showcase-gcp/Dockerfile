@@ -18,6 +18,8 @@ ENV NODE_ENV=production \
 WORKDIR /srv
 COPY ["showcase-gcp/server.mjs", "./server.mjs"]
 COPY --from=build /app/dist ./dist
+# Strip npm from the runtime image: the app only needs node, and npm bundles vulnerable packages (tar, cross-spawn).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/.package-lock.json /usr/local/bin/npm /usr/local/bin/npx
 
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup && chown -R appuser:appgroup /srv
 USER appuser
