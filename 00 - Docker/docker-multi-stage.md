@@ -1878,8 +1878,119 @@ high after the prune, the retention window is too short. If the
 bill does not move, the cache was never the expensive part, and
 the retention rule can relax.
 
+## Part 14 — Cache invalidation: when a cached layer goes stale, and how to bust it deliberately (2026-12-07)
+
+Parts 12 and 13 built a registry cache and then pruned it.
+Neither part answered the question that actually bites in
+practice: the cache says the layer is unchanged, and the layer
+is lying. A cached layer is a bet that the inputs that produced
+it have not changed, and the bet is only as good as the key
+that records those inputs. When the key is wrong, the build is
+fast, green, and wrong — the worst combination, because nothing
+in the pipeline complains.
+
+### The key is the contract
+
+BuildKit computes a cache key from the inputs to a step: the
+command text, the files copied in, the base image digest. If
+any of those changes, the key changes and the layer rebuilds.
+The failures all come from inputs the key does not see. A
+`RUN` step that downloads a file from the internet has a
+command that never changes and a result that changes every
+day — the cache key is stable while the world moved on. A step
+that reads the time, or a version that comes from an API, or a
+package index that updates under a floating tag, all produce
+the same key for a different result. The fix is to make the
+invisible input visible: pin the version in the command, copy
+a lockfile in before the install, or add a cache-busting
+argument — `ARG CACHE_BUST=2026-12-07` — that changes when
+you want the step to rebuild. The argument is a deliberate
+lie detector: it forces a new key, and the rebuild proves
+whether the old layer was still true.
+
+The same rule applies to the base image. Part 10 pinned the
+digest, which is why the cache key for the first stage is
+trustworthy; a floating tag like `node:22-alpine` is a key
+that can change meaning without changing text, because the
+registry can move the tag to a new image. A cache that trusts
+a floating tag will serve a layer built from yesterday's
+`node:22-alpine` against today's, and the build will pass
+while the runtime quietly differs. Pinned digests are not
+just a supply-chain decision — they are what makes the cache
+key honest.
+
+### The layer that lies about being unchanged
+
+The subtlest stale layer is the one whose inputs genuinely did
+not change, but whose meaning did. The lockfile is the classic
+case: `npm ci` with an unchanged lockfile produces the same
+layer, and that is correct — until the lockfile itself is the
+thing that is wrong, pointing at a tarball that the registry
+has since replaced or a version with a known vulnerability
+that the audit now flags. The cache cannot know the lockfile
+is wrong; it only knows it is unchanged. This is where the
+`--no-cache` decision lives, and it is a decision, not a
+habit: rebuilding everything on every push is the most
+expensive way to be safe, and caching everything is the
+cheapest way to be wrong. The middle is targeted busting —
+rebuild from the step that owns the suspect input, and let
+the steps before it stay cached, with
+`docker build --no-cache-filter <stage>`.
+
+There is also the layer that is stale because the cache
+itself was poisoned: a build on a branch wrote a layer under
+a key that main later reuses, and the branch's layer carries a
+branch-only change — a debug flag, a test credential, a
+different config. Part 12's rule that only main writes the
+cache exists for exactly this reason, and it is a cache
+correctness rule before it is a hygiene rule. A branch cache
+is a private scratchpad; a shared cache is a promise that
+every layer under a key means the same thing, whoever built
+it.
+
+### How to bust it deliberately
+
+When a build is suspected stale, the diagnosis comes before
+the rebuild. `docker build --progress=plain` shows which
+steps were `CACHED` and which ran; a step that should have
+rebuilt but shows `CACHED` names the lying key. Compare the
+digest of the image built with the cache against one built
+with `--no-cache`: if the digests differ, the cache was stale,
+and the differing layer is the one to investigate. If they
+match, the cache was honest and the problem is elsewhere —
+the most common outcome, and the reason the diagnosis comes
+first. Rebuilding everything because something feels stale
+is how a team learns to distrust the cache and then stops
+using it, which is the expensive lesson in the other
+direction.
+
+For the registry cache, the same check applies one level up:
+`docker buildx build --cache-from` with a stale
+`buildcache` image will serve the same stale layers, and the
+bust is a fresh cache — rebuild once with `--no-cache` and
+push the result as the new `buildcache`, which is the weekly
+prune from Part 13 doing double duty as a cache reset. The
+prune is not just storage hygiene; it is a scheduled moment
+when every layer is proven fresh, and the build minutes on
+the next main build are the receipt.
+
+### The test for this part
+
+Take the multi-stage image and deliberately poison one
+layer: change a downloaded file's contents without changing
+the `RUN` command, rebuild with the cache, and confirm the
+image still contains the old file — the stale layer, proven.
+Then add a cache-busting argument, rebuild, and confirm the
+new file appears. Then rebuild with `--no-cache` and compare
+digests against the busted build: they must match, which
+proves the bust rebuilt exactly what the clean build would
+have. Record the three digests — cached, busted, clean — in
+the build log, because the next time a build is suspected
+stale, those three numbers are the test, not a feeling.
+
 ### What I will add next in this file
 
-- Part 14: cache invalidation — when a cached layer goes stale
-  and how to bust it deliberately: the `--no-cache` decision, and
-  the layer that lies about being unchanged.
+- Part 15: the build, measured honestly — build minutes,
+  image size, and scan findings as the three numbers that
+  decide whether a Dockerfile change is an improvement, and
+  the dashboard that keeps them visible.
