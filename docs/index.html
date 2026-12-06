@@ -408,12 +408,33 @@ function renderDefaultBuildInfo() {
   }, null, 2);
 }
 
+function sanitizeApiUrl(raw) {
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw.trim());
+    const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol === "https:" || (parsed.protocol === "http:" && isLocal)) {
+      return (parsed.origin + parsed.pathname).replace(/\/+$/, "");
+    }
+  } catch (_) {}
+  return "";
+}
+
 async function connectOpsUrl(raw) {
-  const url = (raw || "").trim().replace(/\/+$/, "");
+  const rawStr = (raw || "").trim();
+  const url = sanitizeApiUrl(rawStr);
   const badge = document.getElementById("opsModeBadge");
   const hint = document.getElementById("opsModeHint");
   const liveBtn = document.getElementById("openLiveTicTacBtn");
-  if (!url) return;
+  if (!rawStr) return;
+  if (!url) {
+    badge.textContent = "Pipeline Verified (Unsafe URL Blocked)";
+    badge.classList.remove("live");
+    hint.textContent = "Only https:// or http://localhost endpoints are allowed";
+    liveBtn.style.display = "none";
+    renderDefaultBuildInfo();
+    return;
+  }
   try {
     const res = await fetch(`${url}/api/build-info`);
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -488,7 +509,7 @@ document.getElementById("tttResetBtn").addEventListener("click", () => {
 
 document.getElementById("connectOpsBtn").addEventListener("click", () => connectOpsUrl(document.getElementById("opsApiInput").value));
 
-const qApi = new URLSearchParams(window.location.search).get("api") || SHOWCASE_CONFIG.apiBaseUrl;
+const qApi = sanitizeApiUrl(new URLSearchParams(window.location.search).get("api") || SHOWCASE_CONFIG.apiBaseUrl);
 if (qApi) {
   document.getElementById("opsApiInput").value = qApi;
   connectOpsUrl(qApi);
