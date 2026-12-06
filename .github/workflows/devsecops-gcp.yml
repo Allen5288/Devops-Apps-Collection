@@ -32,7 +32,7 @@ jobs:
             --build-arg BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
             -t devops-apps-showcase:${{ github.sha }} .
       - name: Run Trivy vulnerability scan (HIGH, CRITICAL, fixable)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           image-ref: devops-apps-showcase:${{ github.sha }}
           format: 'table'
