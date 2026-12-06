@@ -356,7 +356,7 @@ const STAGES = [
   { title: "4. Trivy Security Gate (HIGH, CRITICAL)", detail: "trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1\nBlocks deployment on fixable HIGH/CRITICAL CVEs (like CVE-2026-124851 in unpatched base images)." },
   { title: "5. Cosign Signing & CycloneDX SBOM", detail: "anchore/sbom-action emits sbom-cyclonedx.json attached to image digest.\nKeyless Cosign OIDC verifies build provenance before deploy." },
   { title: "6. GCP Artifact Registry (Pruned)", detail: "us-central1-docker.pkg.dev/$PROJECT_ID/showcase-apps/devops-apps-showcase\nTerraform cleanup policy keeps only the latest 3 versions (stays within 0.5 GB Always-Free limit)." },
-  { title: "7. Cloud Run Scale-to-Zero Deploy", detail: "gcloud run deploy devops-apps-showcase --min-instances 0 --max-instances 2 --memory 256Mi\nServes the live app + /api/build-info on HTTPS with $0.00 idle spend." }
+  { title: "7. Cloud Run Scale-to-Zero Deploy", detail: "gcloud run deploy devops-apps-showcase --min-instances 0 --max-instances 1 --timeout 15s --memory 256Mi\nServes the live app + /api/build-info on HTTPS with $0.00 idle spend." }
 ];
 
 const DOCKER_PARTS = [
@@ -372,7 +372,8 @@ const DOCKER_PARTS = [
   ["Part 10", "Pinning base image sha256 digests for deterministic, reproducible builds."],
   ["Part 11", "Multi-arch OCI manifests for linux/amd64 and linux/arm64 via buildx."],
   ["Part 12", "Shared registry cache across builders (mode=max vs mode=min trade-offs)."],
-  ["Part 13", "Pruning registry cache & retention rules to control storage spend."]
+  ["Part 13", "Pruning registry cache & retention rules to control storage spend."],
+  ["Part 14", "Cache invalidation: busting stale layers cleanly without losing registry cache speed."]
 ];
 
 let tttBoard = Array(9).fill(null);
