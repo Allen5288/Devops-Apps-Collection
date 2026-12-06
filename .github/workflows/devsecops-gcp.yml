@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: devops-showcase-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   id-token: write
@@ -14,11 +18,14 @@ permissions:
 jobs:
   test-and-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Run hardened showcase server unit tests
+        run: node --test showcase-gcp/server.test.mjs
       - name: Install, test, and build Tic-Tac-Toe React app
         working-directory: "21-CICD-Devsecops-GitAction-Argo-Tictoc"
         run: |
@@ -52,8 +59,9 @@ jobs:
 
   deploy-gcp:
     needs: test-and-scan
-    if: github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != ''
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: google-github-actions/auth@v2

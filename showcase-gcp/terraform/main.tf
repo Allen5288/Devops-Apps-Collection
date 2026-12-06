@@ -42,10 +42,12 @@ resource "google_cloud_run_v2_service" "devops_showcase" {
 
   template {
     service_account = google_service_account.showcase_runner.email
+    timeout         = "15s"
+    max_instance_request_concurrency = 40
 
     scaling {
       min_instance_count = 0
-      max_instance_count = 2
+      max_instance_count = 1
     }
 
     containers {
