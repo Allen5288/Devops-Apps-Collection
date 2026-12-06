@@ -1,0 +1,68 @@
+name: DevSecOps CI, Trivy Scan, SBOM & GCP Cloud Run Showcase
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  test-and-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install, test, and build Tic-Tac-Toe React app
+        working-directory: "21-CICD-Devsecops-GitAction-Argo-Tictoc"
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Build hardened multi-stage container image
+        run: |
+          docker build -f showcase-gcp/Dockerfile \
+            --build-arg GIT_SHA=${{ github.sha }} \
+            --build-arg BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+            -t devops-apps-showcase:${{ github.sha }} .
+      - name: Run Trivy vulnerability scan (HIGH, CRITICAL, fixable)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: devops-apps-showcase:${{ github.sha }}
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'HIGH,CRITICAL'
+      - name: Generate CycloneDX SBOM artifact
+        uses: anchore/sbom-action@v0.17.8
+        with:
+          image: devops-apps-showcase:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-cyclonedx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devsecops-sbom
+          path: sbom-cyclonedx.json
+
+  deploy-gcp:
+    needs: test-and-scan
+    if: github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy DevOps Showcase to Cloud Run
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+        run: bash ./showcase-gcp/deploy-gcp.sh

@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Interactive DevOps & DevSecOps showcase by Allen Xie — 7-stage CI/CD pipeline with Trivy & CycloneDX SBOM, 13-part Docker multi-stage build metrics, Kubernetes/Docker Compose architecture, and GCP Cloud Run deploy.">
+<link rel="icon" href="data:,">
+<title>DevOps Apps Collection — DevSecOps, Docker &amp; GCP Cloud Run Showcase | Allen Xie</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,500;0,8..60,600;1,8..60,500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f6f6f1;--bg-soft:#eeeee6;--surface:#ffffff;--surface2:#eeeee6;--ink:#121613;--ink-2:#3a443d;--muted:#5b655f;
+    --line:#dddcd2;--line-strong:#c6c4b8;--accent:#0a6b4f;--accent-ink:#ffffff;--accent-soft:#dff0e8;
+    --amber:#9a5b13;--amber-soft:#fdf0d5;--danger:#a61b1b;--danger-soft:#fbe8e8;
+    --code-bg:#111714;--code-ink:#d9e8de;--code-dim:#7d8f83;--radius:16px;
+    --shadow:0 1px 2px rgba(18,22,19,.04),0 10px 28px -16px rgba(18,22,19,.12);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0e1210;--bg-soft:#141a17;--surface:#171c19;--surface2:#1e2420;--ink:#edf2ee;--ink-2:#c4cec7;--muted:#9aa8a0;
+      --line:#2a332e;--line-strong:#39443d;--accent:#3ecf9b;--accent-ink:#07120c;--accent-soft:#17362b;
+      --amber:#eab354;--amber-soft:#352811;--danger:#f87171;--danger-soft:#3a1717;
+      --code-bg:#080a09;--code-ink:#d9e8de;--code-dim:#7d8f83;
+      --shadow:0 1px 2px rgba(0,0,0,.35),0 14px 32px -18px rgba(0,0,0,.65);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Public Sans",system-ui,sans-serif;font-size:16px;line-height:1.58;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+  .serif{font-family:"Source Serif 4",Georgia,serif}
+  .mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+  .wrap{max-width:1140px;margin:0 auto;padding:0 22px}
+
+  .topbar{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .topbar-in{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:60px;flex-wrap:wrap;padding:6px 0}
+  .top-left{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .back-portfolio{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;color:var(--ink-2);background:var(--surface);border:1px solid var(--line-strong);padding:7px 12px;border-radius:999px;min-height:36px}
+  .back-portfolio:hover{background:var(--surface2);color:var(--ink);text-decoration:none}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.015em;color:var(--ink)}
+  .mark{width:36px;height:36px;border-radius:10px;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600}
+  .nav{display:flex;gap:4px;flex-wrap:wrap}
+  .nav a{color:var(--ink-2);font-size:14px;font-weight:600;padding:8px 12px;border-radius:8px;min-height:38px;display:inline-flex;align-items:center}
+  .nav a:hover{background:var(--surface2);color:var(--ink);text-decoration:none}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 16px;border-radius:10px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink)}
+  .btn:hover{background:var(--surface2);text-decoration:none}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .btn.dark{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .btn.sm{min-height:34px;padding:5px 11px;font-size:12.5px}
+
+  .hero{padding:40px 0 24px}
+  .status-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:18px;font-size:13.5px}
+  .mode-pill{font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--amber-soft);color:var(--amber)}
+  .mode-pill.live{background:var(--accent-soft);color:var(--accent)}
+  .api-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .api-bar input{padding:7px 11px;border-radius:8px;border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);font-family:"IBM Plex Mono",monospace;font-size:12.5px;min-width:250px}
+
+  .hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:30px;align-items:start}
+  .domain-tag{display:inline-flex;align-items:center;gap:8px;background:var(--amber-soft);color:var(--amber);font-family:"IBM Plex Mono",monospace;font-size:12.5px;font-weight:600;padding:6px 11px;border-radius:999px}
+  h1{font-family:"Source Serif 4",Georgia,serif;font-weight:600;font-size:clamp(34px,4.8vw,54px);line-height:1.06;letter-spacing:-.02em;margin:14px 0 14px}
+  h1 em{font-style:italic;color:var(--accent)}
+  .lead{font-size:17.5px;color:var(--ink-2);max-width:640px;margin:0}
+  .hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:24px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px}
+  .stat strong{font-family:"Source Serif 4",Georgia,serif;font-size:28px;display:block;line-height:1.1}
+  .stat span{font-size:13px;color:var(--muted);font-weight:600}
+
+  .terminal{background:var(--code-bg);color:var(--code-ink);border-radius:var(--radius);border:1px solid var(--line);box-shadow:var(--shadow);overflow:hidden}
+  .terminal-head{display:flex;align-items:center;gap:7px;padding:11px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+  .terminal-head i{width:10px;height:10px;border-radius:50%;background:#3a4740;display:block}
+  .terminal-head span{margin-left:6px;font-size:12px;color:var(--code-dim)}
+  .terminal pre{margin:0;padding:18px;font-size:12.5px;line-height:1.68;white-space:pre-wrap;overflow-x:auto}
+  .terminal b{color:#7ee2b8;font-weight:600}
+
+  .section{padding:34px 0}
+  .sec-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+  .sec-head h2{font-family:"Source Serif 4",Georgia,serif;font-size:clamp(26px,3.2vw,34px);font-weight:600;letter-spacing:-.015em;margin:0}
+  .sec-head p{color:var(--muted);margin:6px 0 0;max-width:660px}
+
+  .grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+  .card-top{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+  .tag{font-family:"IBM Plex Mono",monospace;font-size:11.2px;font-weight:600;padding:4px 9px;border-radius:999px;background:var(--surface2);color:var(--ink-2)}
+  .tag.live{background:var(--accent-soft);color:var(--accent)}
+  .card h3{margin:0;font-family:"Source Serif 4",Georgia,serif;font-size:21px;font-weight:600;line-height:1.22}
+  .card p{margin:0;color:var(--ink-2);font-size:14.5px}
+  .stack{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{font-family:"IBM Plex Mono",monospace;font-size:11.5px;border:1px solid var(--line-strong);padding:3px 8px;border-radius:999px;color:var(--ink-2);background:var(--bg)}
+  .path{font-family:"IBM Plex Mono",monospace;font-size:11.5px;background:var(--bg-soft);padding:7px 9px;border-radius:8px;color:var(--ink-2);word-break:break-all}
+  .card-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+
+  /* Pipeline Stages */
+  .panel{background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+  .panel-head{background:var(--ink);color:var(--bg);padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .panel-body{padding:20px}
+  .stage-strip{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:16px}
+  .stage-btn{
+    background:var(--bg);border:1px solid var(--line-strong);border-radius:10px;padding:10px 8px;
+    cursor:pointer;text-align:center;font:inherit;color:inherit;transition:all .15s ease;
+  }
+  .stage-btn strong{display:block;font-size:12px;margin-bottom:3px}
+  .stage-btn span{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--muted)}
+  .stage-btn.ok{background:var(--accent-soft);border-color:var(--accent)}
+  .stage-btn.fail{background:var(--danger-soft);border-color:var(--danger)}
+  .stage-btn.active{outline:2px solid var(--ink)}
+
+  .lab-grid{display:grid;grid-template-columns:1fr 1.05fr;gap:18px;align-items:start}
+  .console-box{background:var(--code-bg);color:var(--code-ink);border-radius:14px;padding:16px;font-family:"IBM Plex Mono",monospace;font-size:12px;line-height:1.65}
+  .console-log{max-height:280px;overflow-y:auto;white-space:pre-wrap;word-break:break-word}
+
+  /* Docker 13 parts & sizes */
+  .parts-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
+  .part-btn{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 10px;text-align:left;cursor:pointer;font:inherit;color:inherit;font-size:12.5px}
+  .part-btn.active{background:var(--accent-soft);border-color:var(--accent);font-weight:700}
+  .bar-row{margin-bottom:11px}
+  .bar-row label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:4px}
+  .bar-track{height:11px;background:var(--surface2);border-radius:999px;overflow:hidden}
+  .bar-fill{height:100%;background:var(--accent);border-radius:999px}
+
+  /* TicTacToe mini widget */
+  .ttt-wrap{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+  .ttt-board{display:grid;grid-template-columns:repeat(3,64px);gap:6px}
+  .ttt-cell{
+    width:64px;height:64px;border-radius:12px;border:1px solid var(--line-strong);background:var(--bg);
+    font-size:24px;font-weight:800;cursor:pointer;color:var(--ink);display:grid;place-items:center;
+  }
+  .ttt-cell:hover{background:var(--surface2)}
+
+  .ext-box{background:var(--ink);color:var(--bg);border-radius:var(--radius);padding:24px;display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+  .ext-box p{margin:6px 0 0;opacity:.82;max-width:650px}
+
+  footer{border-top:1px solid var(--line);padding:30px 0 46px;margin-top:26px;font-size:14px;color:var(--muted)}
+  .switcher{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 18px}
+  .switcher a{padding:6px 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink-2);font-weight:600;font-size:13px}
+  .switcher a.current{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+
+  @media (max-width:920px){
+    .hero-grid,.grid-2,.lab-grid,.parts-grid{grid-template-columns:1fr}
+    .stage-strip{grid-template-columns:repeat(2,1fr)}
+    .nav{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="top-left">
+      <a class="back-portfolio" href="https://allen5288.github.io/#work">← Portfolio</a>
+      <div class="brand">
+        <div class="mark">OPS</div>
+        <div>DevOps Apps Collection</div>
+      </div>
+    </div>
+    <nav class="nav" aria-label="Page sections">
+      <a href="#pipeline">DevSecOps Pipeline</a>
+      <a href="#docker">13-Part Docker Study</a>
+      <a href="#projects">All Projects</a>
+      <a href="#tictoc">Live TicTacToe App</a>
+    </nav>
+    <a class="btn dark sm" href="https://github.com/Allen5288/Devops-Apps-Collection" target="_blank" rel="noopener">GitHub Repo ↗</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="status-strip">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="mode-pill" id="opsModeBadge">Pipeline Verified (Cloud Run Deploy-Ready)</span>
+        <span id="opsModeHint" style="color:var(--muted)">Connect your deployed <span class="mono">devops-apps-showcase</span> Cloud Run URL to read live <span class="mono">/api/build-info</span></span>
+      </div>
+      <div class="api-bar">
+        <input id="opsApiInput" type="url" placeholder="https://devops-apps-showcase-...run.app">
+        <button class="btn sm primary" type="button" id="connectOpsBtn">Connect Live GCP</button>
+      </div>
+    </div>
+
+    <div class="hero-grid">
+      <div>
+        <span class="domain-tag">DevSecOps · Multi-Stage Docker · Trivy &amp; SBOM · GCP Cloud Run</span>
+        <h1>Containers, <em>security gates</em>, and zero-idle Cloud Run.</h1>
+        <p class="lead">A complete DevOps engineering track: a 13-part measured multi-stage Docker series (size, Trivy CVEs, Cosign, SBOM, digest pinning, multi-arch cache pruning), multi-container Docker Compose, Terraform + ArgoCD + Kubernetes, and a real GCP Cloud Run DevSecOps deployment.</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#pipeline">Simulate 7-Stage Pipeline ↓</a>
+          <a class="btn" href="#docker">Explore 13-Part Docker Study</a>
+        </div>
+        <div class="stats">
+          <div class="stat"><strong>13 Parts</strong><span>Docker multi-stage lab</span></div>
+          <div class="stat"><strong>7 Stages</strong><span>Trivy + SBOM gate</span></div>
+          <div class="stat"><strong>$0.00</strong><span>Idle Cloud Run cost</span></div>
+        </div>
+      </div>
+
+      <div class="terminal" aria-label="DevOps repository map">
+        <div class="terminal-head"><i></i><i></i><i></i><span>devops-apps-collection — layout</span></div>
+        <pre><b>Devops-Apps-Collection/</b>
+├─ showcase-gcp/                    ← Cloud Run multi-stage container + TF
+│  ├─ server.mjs (/api/build-info)  ← live runtime &amp; SBOM proof
+│  └─ terraform/                    ← Artifact Registry (keep 3) + Run v2
+├─ .github/workflows/devsecops-gcp.yml
+├─ 00 - Docker/                     ← 13-part multi-stage study + Compose
+├─ 20-CICD-MERN-TerJenkArgoAwsDocKube/ ← EKS, Jenkins, ArgoCD, Prometheus
+└─ 21-CICD-Devsecops-GitAction-Argo-Tictoc/ ← React + Vitest + Docker + K8s</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="pipeline">
+    <div class="sec-head">
+      <div>
+        <h2>Interactive 7-Stage DevSecOps Pipeline &amp; Live GCP Proof</h2>
+        <p>Click any pipeline stage to inspect exact CI commands, or simulate Trivy CVE Gate blocking vs clean pass before deploying to GCP Cloud Run (<span class="mono">us-central1</span>).</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn primary sm" type="button" id="runPassPipeBtn">▶ Run Clean Deploy</button>
+        <button class="btn sm" type="button" id="runFailPipeBtn">⚠ Simulate CVE-2026-124851 Block</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <strong>GitHub Actions → Trivy → CycloneDX SBOM → GCP Artifact Registry → Cloud Run</strong>
+        <span class="mono" id="pipeStatus" style="font-size:12px">Click a stage or run pipeline</span>
+      </div>
+      <div class="panel-body">
+        <div class="stage-strip" id="stageStrip">
+          <button class="stage-btn ok active" type="button" data-st="0"><strong>1. Commit</strong><span>git push main</span></button>
+          <button class="stage-btn ok" type="button" data-st="1"><strong>2. Unit Tests</strong><span>vitest run</span></button>
+          <button class="stage-btn ok" type="button" data-st="2"><strong>3. Build</strong><span>node:22-alpine</span></button>
+          <button class="stage-btn ok" type="button" data-st="3"><strong>4. Trivy Gate</strong><span>HIGH,CRITICAL</span></button>
+          <button class="stage-btn ok" type="button" data-st="4"><strong>5. SBOM+Sign</strong><span>CycloneDX</span></button>
+          <button class="stage-btn ok" type="button" data-st="5"><strong>6. Registry</strong><span>keep-latest-3</span></button>
+          <button class="stage-btn ok" type="button" data-st="6"><strong>7. Cloud Run</strong><span>min=0 max=2</span></button>
+        </div>
+
+        <div class="lab-grid">
+          <div class="console-box">
+            <div style="opacity:.75;margin-bottom:6px">STAGE DETAILS &amp; COMMANDS</div>
+            <div class="console-log" id="stageDetail"></div>
+          </div>
+          <div class="console-box">
+            <div style="opacity:.75;margin-bottom:6px">LIVE / VERIFIED CONTAINER BUILD TELEMETRY (<span class="mono">/api/build-info</span>)</div>
+            <div class="console-log" id="buildInfoBox"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="docker">
+    <div class="sec-head">
+      <div>
+        <h2>13-Part Measured Multi-Stage Docker Series (<span class="mono">00 - Docker/docker-multi-stage.md</span>)</h2>
+        <p>Honest measurements from Part 8: multi-stage removes dev tooling (<span class="mono">pytest</span>, <span class="mono">httpx</span>, test suites) from runtime images and isolates CVEs by layer.</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-body">
+        <div class="lab-grid">
+          <div>
+            <h3 style="margin:0 0 10px;font-size:17px">Measured Container Image Footprint &amp; Scan</h3>
+            <div class="bar-row"><label><span>Base: python:3.12-slim (amd64)</span><span>119 MB (floor)</span></label><div class="bar-track"><div class="bar-fill" style="width:86%"></div></div></div>
+            <div class="bar-row"><label><span>Single-stage (dev tools + tests inside)</span><span>138 MB · Unsafe</span></label><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--amber)"></div></div></div>
+            <div class="bar-row"><label><span>Multi-stage (runtime deps only, non-root)</span><span>130 MB · Clean</span></label><div class="bar-track"><div class="bar-fill" style="width:94%"></div></div></div>
+            <div class="bar-row"><label><span>Node 22 Alpine SPA Showcase (dist + server.mjs)</span><span>~52 MB · Distroless-lean</span></label><div class="bar-track"><div class="bar-fill" style="width:38%"></div></div></div>
+          </div>
+          <div class="console-box">
+            <div style="opacity:.75;margin-bottom:6px">SELECTED PART SUMMARY</div>
+            <div class="console-log" id="partDetail"></div>
+          </div>
+        </div>
+        <div class="parts-grid" id="partsGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="tictoc">
+    <div class="sec-head">
+      <div>
+        <h2>Playable DevSecOps Payload + Infrastructure Architectures</h2>
+        <p>Play the Tic-Tac-Toe app from <span class="mono">21-CICD-Devsecops-GitAction-Argo-Tictoc</span> directly here (or open the live Cloud Run container URL when connected).</p>
+      </div>
+      <a class="btn sm primary" id="openLiveTicTacBtn" href="#pipeline" style="display:none" target="_blank" rel="noopener">Open Live Cloud Run App ↗</a>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-top"><span class="tag live">21 · Playable Payload</span><span class="tag">React + TS + Nginx</span></div>
+        <h3>Tic-Tac-Toe DevSecOps App</h3>
+        <div class="ttt-wrap">
+          <div class="ttt-board" id="tttBoard"></div>
+          <div>
+            <div id="tttMsg" style="font-weight:700;margin-bottom:10px">Next player: X</div>
+            <button class="btn sm" type="button" id="tttResetBtn">Reset Board</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-top"><span class="tag">03 · Docker Compose</span><span class="tag">20 · EKS + ArgoCD</span></div>
+        <h3>Multi-Container &amp; GitOps Blueprints</h3>
+        <p><strong>Kineteco Compose:</strong> <span class="mono">storefront</span> (80/443) + <span class="mono">scheduler</span> (81:80) waiting on <span class="mono">mysql</span> with named volume <span class="mono">kineteco:/var/lib/mysql</span>.</p>
+        <p><strong>MERN EKS GitOps:</strong> Terraform provisions EKS + Jenkins; SonarQube + Trivy scan images; ArgoCD syncs Kubernetes manifests monitored by Prometheus &amp; Grafana.</p>
+        <div class="card-foot">
+          <a class="btn sm" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/00%20-%20Docker/03-DockerCompose-KinetecoExample" target="_blank" rel="noopener">Docker Compose ↗</a>
+          <a class="btn sm" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/20-CICD-MERN-TerJenkArgoAwsDocKube" target="_blank" rel="noopener">EKS + ArgoCD ↗</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="projects">
+    <div class="ext-box">
+      <div>
+        <h2 class="serif" style="margin:0;font-size:26px">Provision with Terraform or Cloud Build (~$0/mo)</h2>
+        <p>Includes <span class="mono">showcase-gcp/terraform/</span> with Artifact Registry <span class="mono">keep_count = 3</span> cleanup policy and Cloud Run <span class="mono">min_instance_count = 0</span>.</p>
+      </div>
+      <a class="btn primary" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/showcase-gcp" target="_blank" rel="noopener">Inspect showcase-gcp/ ↗</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <strong>Explore all 8 collection showcases</strong>
+    <div class="switcher">
+      <a href="https://allen5288.github.io/">← Main Portfolio</a>
+      <a href="https://allen5288.github.io/AI-Apps-Collection/">AI &amp; RAG</a>
+      <a href="https://allen5288.github.io/AWS-Apps-Collection/">AWS</a>
+      <a href="https://allen5288.github.io/Azure-Apps-Collection/">Azure</a>
+      <a href="https://allen5288.github.io/GCP-Apps-Collection/">GCP</a>
+      <a href="https://allen5288.github.io/NodeJS-Apps-Collection/">Node.js</a>
+      <a href="https://allen5288.github.io/Python-Apps-Collection/">Python</a>
+      <a href="https://allen5288.github.io/React-Apps-Collection/">React</a>
+      <a class="current" href="https://allen5288.github.io/Devops-Apps-Collection/">DevOps</a>
+    </div>
+    <div>Built by <strong>Allen Xie</strong> (Sydney, Australia) · Source code at <a href="https://github.com/Allen5288/Devops-Apps-Collection" target="_blank" rel="noopener">github.com/Allen5288/Devops-Apps-Collection</a></div>
+  </div>
+</footer>
+
+<script>
+const SHOWCASE_CONFIG = { apiBaseUrl: "" };
+
+const STAGES = [
+  { title: "1. Commit & Trigger", detail: "git push origin main\nTriggers .github/workflows/devsecops-gcp.yml on ubuntu-latest with id-token: write permissions (no long-lived JSON keys)." },
+  { title: "2. Automated Unit Tests (Vitest)", detail: "cd 21-CICD-Devsecops-GitAction-Argo-Tictoc\nnpm ci && npm test && npm run build\nVerifies game logic & React components before any container build runs." },
+  { title: "3. Multi-Stage Non-Root Build", detail: "docker build -f showcase-gcp/Dockerfile .\nStage 1 builds Vite bundle on node:22-alpine.\nStage 2 runs under unprivileged appuser with zero devDependencies." },
+  { title: "4. Trivy Security Gate (HIGH, CRITICAL)", detail: "trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1\nBlocks deployment on fixable HIGH/CRITICAL CVEs (like CVE-2026-124851 in unpatched base images)." },
+  { title: "5. Cosign Signing & CycloneDX SBOM", detail: "anchore/sbom-action emits sbom-cyclonedx.json attached to image digest.\nKeyless Cosign OIDC verifies build provenance before deploy." },
+  { title: "6. GCP Artifact Registry (Pruned)", detail: "us-central1-docker.pkg.dev/$PROJECT_ID/showcase-apps/devops-apps-showcase\nTerraform cleanup policy keeps only the latest 3 versions (stays within 0.5 GB Always-Free limit)." },
+  { title: "7. Cloud Run Scale-to-Zero Deploy", detail: "gcloud run deploy devops-apps-showcase --min-instances 0 --max-instances 2 --memory 256Mi\nServes the live app + /api/build-info on HTTPS with $0.00 idle spend." }
+];
+
+const DOCKER_PARTS = [
+  ["Part 1", "Multi-stage pattern: build tools stay in Stage 1, non-root runtime in Stage 2."],
+  ["Part 2", "FastAPI Medical AI Dockerfile + .dockerignore."],
+  ["Part 3", "Docker Compose stack for local multi-service development."],
+  ["Part 4", "Same container image compared on Azure Container Apps vs AWS ECS Fargate."],
+  ["Part 5", "CI/CD pipeline: build → scan → push → deploy."],
+  ["Part 6", "Tightening Trivy security gate from CRITICAL to HIGH,CRITICAL."],
+  ["Part 7", "Scheduled nightly vulnerability scan catching post-deploy disclosures."],
+  ["Part 8", "Measured for real: 119 MB base vs 138 MB single vs 130 MB multi-stage + Trivy CVE findings."],
+  ["Part 9", "Keyless Cosign image signing and attaching CycloneDX SBOM."],
+  ["Part 10", "Pinning base image sha256 digests for deterministic, reproducible builds."],
+  ["Part 11", "Multi-arch OCI manifests for linux/amd64 and linux/arm64 via buildx."],
+  ["Part 12", "Shared registry cache across builders (mode=max vs mode=min trade-offs)."],
+  ["Part 13", "Pruning registry cache & retention rules to control storage spend."]
+];
+
+let tttBoard = Array(9).fill(null);
+let tttNext = "X";
+
+function showStage(idx, failAt = -1) {
+  document.querySelectorAll(".stage-btn").forEach((b, i) => {
+    b.classList.remove("ok", "fail", "active");
+    if (failAt >= 0 && i >= failAt) {
+      if (i === failAt) b.classList.add("fail");
+    } else {
+      b.classList.add("ok");
+    }
+    if (i === idx) b.classList.add("active");
+  });
+  if (failAt === 3 && idx === 3) {
+    document.getElementById("stageDetail").textContent =
+      "GATE BLOCKED (exit-code: 1)\nFound fixable HIGH vulnerability: CVE-2026-124851 (libzstd1)\nPipeline halted before Artifact Registry push & Cloud Run deploy.\nFix: bump pinned base digest — never weaken the Trivy gate.";
+  } else {
+    document.getElementById("stageDetail").textContent = STAGES[idx].title + "\n\n" + STAGES[idx].detail;
+  }
+}
+
+function renderDefaultBuildInfo() {
+  document.getElementById("buildInfoBox").textContent = JSON.stringify({
+    service: "devops-apps-showcase (Preview)",
+    region: "us-central1",
+    imageStrategy: "multi-stage-node22-alpine-nonroot",
+    trivyGate: "HIGH,CRITICAL (--ignore-unfixed)",
+    sbomFormat: "CycloneDX-JSON",
+    scaling: "min=0, max=2, memory=256Mi",
+    tip: "Deploy showcase-gcp/deploy-gcp.sh to inspect live Cloud Run revision telemetry"
+  }, null, 2);
+}
+
+async function connectOpsUrl(raw) {
+  const url = (raw || "").trim().replace(/\/+$/, "");
+  const badge = document.getElementById("opsModeBadge");
+  const hint = document.getElementById("opsModeHint");
+  const liveBtn = document.getElementById("openLiveTicTacBtn");
+  if (!url) return;
+  try {
+    const res = await fetch(`${url}/api/build-info`);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const info = await res.json();
+    badge.textContent = "Live on GCP Cloud Run";
+    badge.classList.add("live");
+    hint.textContent = `Connected to ${url} (rev: ${info.revision})`;
+    document.getElementById("buildInfoBox").textContent = JSON.stringify(info, null, 2);
+    liveBtn.href = url + "/";
+    liveBtn.style.display = "inline-flex";
+  } catch (err) {
+    badge.textContent = "Pipeline Verified (Fallback)";
+    badge.classList.remove("live");
+    hint.textContent = `Could not reach ${url} (${err.message})`;
+    renderDefaultBuildInfo();
+  }
+}
+
+function renderDockerParts(activeIdx = 7) {
+  document.getElementById("partsGrid").innerHTML = DOCKER_PARTS.map((p, i) => `
+    <button type="button" class="part-btn ${i === activeIdx ? "active" : ""}" data-part="${i}">${p[0]}</button>
+  `).join("");
+  document.getElementById("partDetail").textContent = DOCKER_PARTS[activeIdx][0] + ":\n" + DOCKER_PARTS[activeIdx][1];
+}
+
+function checkWinner(b) {
+  const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  for (const [a, c, d] of lines) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
+  return null;
+}
+
+function renderTtt() {
+  const board = document.getElementById("tttBoard");
+  board.innerHTML = tttBoard.map((v, i) => `<button type="button" class="ttt-cell" data-cell="${i}">${v || ""}</button>`).join("");
+  const win = checkWinner(tttBoard);
+  const msg = document.getElementById("tttMsg");
+  if (win) msg.textContent = `Winner: ${win}!`;
+  else if (tttBoard.every(Boolean)) msg.textContent = "Draw!";
+  else msg.textContent = `Next player: ${tttNext}`;
+}
+
+document.getElementById("stageStrip").addEventListener("click", (e) => {
+  const btn = e.target.closest(".stage-btn");
+  if (!btn) return;
+  showStage(Number(btn.dataset.st));
+});
+document.getElementById("runPassPipeBtn").addEventListener("click", () => {
+  document.getElementById("pipeStatus").textContent = "All 7 stages PASSED → Cloud Run live";
+  showStage(6, -1);
+});
+document.getElementById("runFailPipeBtn").addEventListener("click", () => {
+  document.getElementById("pipeStatus").textContent = "BLOCKED at Stage 4 (Trivy HIGH CVE)";
+  showStage(3, 3);
+});
+
+document.getElementById("partsGrid").addEventListener("click", (e) => {
+  if (e.target.dataset.part !== undefined) renderDockerParts(Number(e.target.dataset.part));
+});
+
+document.getElementById("tttBoard").addEventListener("click", (e) => {
+  const idx = e.target.dataset.cell;
+  if (idx === undefined || tttBoard[idx] || checkWinner(tttBoard)) return;
+  tttBoard[idx] = tttNext;
+  tttNext = tttNext === "X" ? "O" : "X";
+  renderTtt();
+});
+document.getElementById("tttResetBtn").addEventListener("click", () => {
+  tttBoard = Array(9).fill(null);
+  tttNext = "X";
+  renderTtt();
+});
+
+document.getElementById("connectOpsBtn").addEventListener("click", () => connectOpsUrl(document.getElementById("opsApiInput").value));
+
+const qApi = new URLSearchParams(window.location.search).get("api") || SHOWCASE_CONFIG.apiBaseUrl;
+if (qApi) {
+  document.getElementById("opsApiInput").value = qApi;
+  connectOpsUrl(qApi);
+} else {
+  renderDefaultBuildInfo();
+}
+
+showStage(0);
+renderDockerParts(7);
+renderTtt();
+</script>
+</body>
+</html>

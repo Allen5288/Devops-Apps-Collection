@@ -1,13 +1,15 @@
 # DevOps Apps Collection
 
+> **Live Interactive Showcase:** [allen5288.github.io/Devops-Apps-Collection](https://allen5288.github.io/Devops-Apps-Collection/) · **Main Portfolio:** [allen5288.github.io](https://allen5288.github.io/) · **GCP Cloud Run Deploy:** [`showcase-gcp/`](./showcase-gcp/)
+
 This repository is a collection of hands-on DevOps practice projects, covering topics such as Docker, CI/CD pipelines, deployment automation, Kubernetes, and more. Each subfolder contains a focused example or mini-project with its own documentation and code.
 
 ## Contents
 
-- **Docker**: Learn how to build, run, and manage containers, create custom images, and serve static or dynamic content.
-- **CI/CD**: Examples of continuous integration and deployment using popular tools (e.g., GitHub Actions, Jenkins, GitLab CI, etc.).
-- **Deployment**: Automated deployment scripts and infrastructure-as-code samples.
-- **Kubernetes**: Basic and advanced usage of Kubernetes for container orchestration.
+- **Docker**: Multi-stage builds (13-part measured study in `00 - Docker/docker-multi-stage.md`), Flask containerization, and multi-container Docker Compose stacks.
+- **CI/CD & DevSecOps**: GitHub Actions + Trivy `HIGH,CRITICAL` scan gate + CycloneDX SBOM + GCP Cloud Run deploy (`.github/workflows/devsecops-gcp.yml` and `showcase-gcp/`).
+- **Deployment**: Automated scale-to-zero Cloud Run deployment scripts and Terraform IaC (`showcase-gcp/terraform/`).
+- **Kubernetes**: Basic and advanced usage of Kubernetes (EKS + ArgoCD + Prometheus/Grafana) for container orchestration.
 - **Other DevOps Tools**: Terraform, Ansible, Helm, and more (to be added).
 
 ## How to Use
