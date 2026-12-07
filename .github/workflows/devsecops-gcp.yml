@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: devops-showcase-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -19,8 +19,35 @@ jobs:
   test-and-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      should_deploy: ${{ steps.changes.outputs.should_deploy }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect backend changes
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" != "push" ]; then
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            BEFORE="${{ github.event.before }}"
+            SHA="${{ github.sha }}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              CHANGED="$(git diff --name-only "$BEFORE" "$SHA")"
+              if grep -qE '^(showcase-gcp/|21-CICD-Devsecops-GitAction-Argo-Tictoc/|\.github/workflows/devsecops-gcp\.yml)' <<< "$CHANGED"; then
+                echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+              fi
+            fi
+          fi
+      - name: Validate deploy script syntax
+        run: bash -n showcase-gcp/deploy-gcp.sh
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -59,7 +86,7 @@ jobs:
 
   deploy-gcp:
     needs: test-and-scan
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != ''
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.test-and-scan.outputs.should_deploy == 'true' && vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != '' && vars.GCP_DEPLOY_SA != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -73,4 +100,24 @@ jobs:
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          SKIP_BOOTSTRAP: "1"
+          BUILD_MODE: "docker"
+          GIT_SHA: ${{ github.sha }}
+          CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
         run: bash ./showcase-gcp/deploy-gcp.sh
+      - name: Post-deploy smoke verification
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+        run: |
+          URL="$(gcloud run services describe devops-apps-showcase --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --format='value(status.url)')"
+          echo "Verifying $URL"
+          curl -sf "$URL/api/build-info"
+          curl -sf "$URL/" | grep -q "Tic-Tac-Toe — DevSecOps Cloud Run Showcase"
+          evil_hdrs="$(curl -sS -D - -o /dev/null -X OPTIONS -H "Origin: https://evil.example" -H "Access-Control-Request-Method: GET" "$URL")"
+          if grep -qi "^access-control-allow-origin:" <<< "$evil_hdrs"; then
+            echo "Leaked ACAO on untrusted origin" >&2
+            exit 1
+          fi
+          good_hdrs="$(curl -sS -D - -o /dev/null -X OPTIONS -H "Origin: https://allen5288.github.io" -H "Access-Control-Request-Method: GET" "$URL")"
+          grep -qi "^access-control-allow-origin: https://allen5288.github.io" <<< "$good_hdrs"
