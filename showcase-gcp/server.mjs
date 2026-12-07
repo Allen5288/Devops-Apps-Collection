@@ -40,11 +40,14 @@ function applyCors(req, res) {
     .map((s) => s.trim())
     .filter(Boolean);
   const origin = req.headers.origin || "";
-  let allowOrigin = allowed[0] || "https://allen5288.github.io";
-  if (allowed.includes(origin) || origin.startsWith("http://localhost:") || origin.startsWith("http://127.0.0.1:")) {
-    allowOrigin = origin;
+  if (
+    origin &&
+    (allowed.includes(origin) ||
+      origin.startsWith("http://localhost:") ||
+      origin.startsWith("http://127.0.0.1:"))
+  ) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
   }
-  res.setHeader("Access-Control-Allow-Origin", allowOrigin);
   res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Max-Age", "3600");

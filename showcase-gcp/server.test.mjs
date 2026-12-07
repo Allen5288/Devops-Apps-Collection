@@ -32,12 +32,21 @@ function startServer(overrides = {}) {
 test("DevOps server serves health, build-info, static assets, and security headers", async () => {
   const ctx = await startServer();
   try {
-    const h = await fetch(`${ctx.baseUrl}/health`);
+    const h = await fetch(`${ctx.baseUrl}/health`, {
+      headers: { Origin: "https://allen5288.github.io" },
+    });
     assert.equal(h.status, 200);
+    assert.equal(h.headers.get("access-control-allow-origin"), "https://allen5288.github.io");
     assert.equal(h.headers.get("x-content-type-options"), "nosniff");
     assert.equal(h.headers.get("x-frame-options"), "DENY");
     assert.match(h.headers.get("content-security-policy") || "", /default-src 'self'/);
     assert.equal(h.headers.get("cache-control"), "no-store");
+
+    const untrusted = await fetch(`${ctx.baseUrl}/health`, {
+      headers: { Origin: "https://evil.example" },
+    });
+    assert.equal(untrusted.status, 200);
+    assert.equal(untrusted.headers.get("access-control-allow-origin"), null);
 
     const info = await fetch(`${ctx.baseUrl}/api/build-info`);
     assert.equal(info.status, 200);
