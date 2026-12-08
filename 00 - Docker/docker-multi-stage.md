@@ -2019,6 +2019,45 @@ There is one honest exception, and it should be named in the same place: a secur
 
 No Docker runs in this environment, so no new numbers are claimed here — the measurement is the deliverable, and the numbers come from the next real build. Take the multi-stage image from Part 2 and run the measurement once, cold-cache, on the machine where Docker lives: record the build minutes from the CI runner, the compressed size from the registry, and the Trivy findings by severity, and write all three into the build log with the commit, the base image digest, and the cache state. Then make one deliberate change — strip a package from the final stage, or move a step to the builder — and measure again, cold-cache, the same way. The change counts as an improvement only if it improves at least one number without worsening either of the other two. Then set up the dashboard: a CI step that appends one row per main build — commit, build minutes, compressed size, findings by severity — to a table in the repository, with thresholds that mark a row when build minutes exceed ten, size grows more than ten percent over the last release, or any CRITICAL appears. If the table cannot show which change made the image bigger, the dashboard is a log, not a measurement, and the next part is the one that fixes it.
 
+## Part 16 — The build log as a contract: what a reviewer should demand from a Dockerfile pull request (2026-12-09)
+
+### Fifteen parts of technique end in a question for the reviewer
+
+Fourteen parts of technique — multi-stage builds, caching, pinning, signing, pruning, measuring — and none of them answers the question a reviewer faces when a Dockerfile pull request arrives: how do I know any of this was done? The answer is the build log as a contract. The pull request carries evidence, the reviewer verifies it, and the merge is the signature. The contract is not a document and it is not a meeting. It is the habit, enforced by the pull request template and the pipeline, that a Dockerfile change is not ready to merge until the evidence is attached. A change without evidence is a change whose effect is unknown, and the review should say so, in those words, before it says anything about the diff.
+
+The contract has two sides. The author's side is to provide the evidence: the numbers from Part 15, the reason for the change, and the expected effect, all in the pull request. The reviewer's side is to verify it: to read the numbers before reading the diff, to check them against the build log, and to refuse the change when the evidence is missing. A reviewer who approves a Dockerfile change without the numbers has not reviewed it; they have read it, which is a different and less useful thing. The numbers are the review, in the same way the tests are the review for a code change: the diff says what changed, the numbers say whether it helped.
+
+### The checklist: fifteen parts compressed into a habit
+
+The checklist is the fifteen parts, compressed into the items a reviewer can check in five minutes. It is short on purpose: a checklist that takes an hour is a checklist that will be skipped, and a skipped checklist is worse than none, because it creates the impression that the checking happened. The items are:
+
+1. The base image is pinned by digest, not by tag. A tag moves; a digest does not, and a build that cannot be reproduced is a build that cannot be investigated.
+2. The build is multi-stage, and the final stage contains only what the application needs to run. Anything else is size and attack surface the team is shipping for no reason.
+3. No secret appears in any layer — not in an environment variable baked into the image, not in a file copied in and deleted in a later layer, not in the build history. A secret in a layer is a secret in the registry.
+4. The container runs as a non-root user. A process that runs as root in the container is a process that runs as root on the host if the container escapes, and the escape is the part nobody plans for.
+5. The scan gate passed, with the same scanner version as the last build on main. A finding count that drops because the scanner was upgraded is not an improvement; it is a different ruler, and the log should say the scanner changed.
+6. The six numbers are recorded — build minutes, compressed image size, scan findings by severity, before and after, measured cold-cache against the last main build. A number without its conditions — cache state, runner size, base image digest — is a rumour, and the log records the conditions alongside the numbers.
+7. The cache behaviour is explained: which layers invalidate when the change is made, and why. A change that invalidates the dependency layer on every push has doubled the build time, and the reviewer should see that in the pull request, not in the CI bill.
+8. The reason for the change and the effect expected are in the pull request description, in plain words. A Dockerfile change without a reason is a guess, and guesses in production configuration are how a system acquires a base image nobody remembers choosing.
+
+Each item is checkable from the pull request and the build log, and each one names the evidence that proves it. The digest is in the diff. The scan output is linked from CI. The numbers are in the build log. A claim the reviewer cannot check is not evidence, and the reviewer should ask for the evidence rather than approve the claim.
+
+### The template as enforcement, and the reviewer as the rest
+
+A checklist works when it is short, when it is asked at the point of work, and when it is enforced where it can be automated. The pull request template is the point of work: it asks for the six numbers and the reason, as required fields, so the author provides them before the reviewer is involved. The pipeline enforces what can be enforced: the scan gate from Part 5 blocks the merge when a CRITICAL finding appears, and it does so without a human in the loop. The reviewer enforces the rest — the numbers, the cache explanation, the reason — because those cannot be automated, and a human who does not enforce them is a human who has agreed to a contract they do not intend to keep.
+
+There is a failure mode to name here, because it is the one that kills checklists: the checklist that is checked without being read. The author who ticks every box and attaches no numbers has complied with the form and violated the contract, and the reviewer who accepts the ticks has done the same. The defence is the same as for the scan gate: the evidence must be in the pull request, not the tick. A reviewer who cannot find the six numbers in the build log should ask for them, even when every box is ticked, and especially then.
+
+### Trade-offs, decided knowingly
+
+The contract does not forbid trade-offs; it forbids silent ones. A change that grows the image by 20 MB and removes a CRITICAL finding is a change the reviewer can approve, with the numbers in front of them, in the pull request, as a decision with a reason. A change that cuts the build time by removing a scan step is a change the reviewer must refuse, because the scan findings number is no longer measured, and an unmeasured number is not zero — it is unknown, and unknown is worse than bad, because bad can be fixed and unknown cannot be seen. The strict rule from Part 15 — an improvement improves at least one number without worsening either of the other two — is the default, and the security exception is the named exception, and both are written down in the repository next to the Dockerfile, so that the exception is used deliberately rather than discovered as an excuse.
+
+What the contract does not do is make a bad Dockerfile good. It makes the quality visible, and visible quality is what gets fixed. A Dockerfile that passes the checklist and is still slow is a Dockerfile whose numbers say so, in the build log, where the next person to change it will see them. The checklist turns fourteen parts of technique into a habit, and the habit turns the build log from a record of what happened into a contract about what must happen before the next change ships.
+
+### The test for this part
+
+No Docker runs in this environment, so no new numbers are claimed here — the checklist is the deliverable, and the numbers come from the next real build. Take a real Dockerfile pull request, past or present, and apply the checklist to it: find one item it fails, and write down what evidence would have made it pass. Then write the pull request template — the six numbers and the reason as required fields, the eight checklist items as the reviewer's list — and open a test pull request to confirm the template renders. Then take the build log from Part 15 and confirm it answers the reviewer's question for that pull request: which commit, which numbers, which conditions. If the log cannot show which change made the image bigger, the log is a record, not a contract, and the next part is the one that fixes it.
+
 ### What I will add next in this file
 
-- Part 16: the build log as a contract — what a reviewer should demand from a Dockerfile pull request, and the checklist that turns fourteen parts into a habit.
+- Part 17: the base image decision — slim vs distroless vs scratch, and how to choose without cargo-culting.
