@@ -2090,6 +2090,33 @@ There are two mistakes to name, because both are common. The first is choosing b
 
 No Docker runs in this environment, so no new numbers are claimed here — the comparison is the deliverable, and the numbers come from the next real build. Take the application's final stage and build it on slim, on distroless, and on scratch, with the same pinned versions, and record the three sizes and the three scan results in the build log. Then, for each one, write down the debugging story: what the on-call engineer does when the container fails to start, and whether that story needs a shell. Then choose, and write the reason in the pull request, alongside the numbers — and if the reason is "because the last project used it", the choice is not made yet. If the scratch build fails on TLS, the image was missing its certificates, and the failure is the lesson: scratch supplies nothing, and nothing includes the things the application silently assumed were there.
 
+## Part 18 — Keeping the base image fresh (2026-12-11)
+
+Part 17 chose a base image; this part keeps the choice honest. A base image is a snapshot of an operating system on the day it was built, and the world does not stop patching on that day. A pinned digest that never moves accumulates unpatched vulnerabilities, quietly, in an image that still passes every test because the tests never look at the base layer. Freshness is not a chore for a quiet Friday — it is a trigger, a rebuild, and a record, run the same way every time.
+
+### Patch cadence: rebuild on the digest, not on the calendar
+
+The base image moves when its maintainers publish a new digest, and the rebuild should follow the digest, not a calendar. Pin the digest — never a floating tag — and watch for the digest changing: a Dependabot or Renovate alert, a scheduled check that compares the pinned digest against the registry, or a rebuild pipeline that runs weekly and reports whether the digest moved. The cadence is then a property of the upstream, not of the team's memory: if the maintainers ship a patch on a Tuesday, the rebuild happens on the Tuesday, and if nothing ships for a month, nothing is rebuilt. A calendar rebuild that rebuilds an unchanged image wastes build minutes and teaches the team to ignore the pipeline; a digest-triggered rebuild only runs when there is something to do.
+
+Three triggers, and only three, start a base-image rebuild: the base digest moved, an application dependency changed, or a vulnerability was found in the image. A rebuild for any other reason — "it has been a while", "someone touched the Dockerfile" — is a rebuild without a cause, and a rebuild without a cause is how an unrelated change slips into production inside a patch.
+
+### The digest that moved: record it, diff it, scan it
+
+Every rebuild records the old digest and the new digest in the build log, next to the reason it ran. The pair is the audit trail: when a container misbehaves next week, the first question is whether the base changed, and the log answers it in one line. Then diff the package lists — the old image's installed packages against the new one's — and read the diff before the image ships. Most digests move by a handful of patched packages; a diff that adds or removes a package, or jumps a version by more than a patch, is a change worth a second look, not a routine patch.
+
+Then re-run the scan gate from Part 6, against the new image, before it is tagged for production. The scan is the point of the exercise: a rebuilt image that is not re-scanned is a fresh image with unknown contents. If the scan finds a new vulnerability introduced by the patch itself — it happens, usually in a library the base added — the rebuild is held, the finding is recorded, and the team decides: ship with the finding documented, or wait for the next upstream patch. Either way, the decision is written down, not discovered in the next audit.
+
+### The two failure modes
+
+A base image fails in two opposite ways. The first is staleness: the digest is pinned, the watch is broken or never set up, and the image quietly ages past a critical patch. The defence is automation — the digest check runs whether or not anyone remembers it — and a staleness alert: if no rebuild has happened in thirty days, the pipeline says so, loudly, because a base image that has not moved in thirty days is either unusually stable or unwatched, and the second is more likely. The second failure mode is the floating tag: the Dockerfile says `python:3.12-slim`, the tag moves under the team, and two builds from the same commit produce different images. The defence is the pin itself, and a reproducibility check in the pipeline: build the same commit twice and confirm the digests match. A floating tag that moves silently breaks reproducibility, and a broken reproducibility check is how the team finds out — in CI, not in production.
+
+### The test for this part
+
+Take the application's final stage and pin its base image to a digest. Simulate a new upstream digest — rebuild with the next patch digest, or with a digest recorded from a later build — and confirm the rebuild runs, the scan gate runs against the new image, and the build log records both digests and the reason. Then check the failure modes: rebuild the same commit twice and confirm the digests match, proving the pin holds; then change the tag to a floating one and confirm the reproducibility check fails. Finally, leave the pinned digest untouched for a simulated thirty days and confirm the staleness alert fires. If a digest can move without a record, the freshness process is a habit, not a system — and habits are what stop working first.
+
 ### What I will add next in this file
 
-- Part 18: keeping the base image fresh — patch cadence, rebuild triggers, and the digest that moved.
+
+### What I will add next in this file
+
+- Part 19: the image you ship vs the image you test — keeping the test image honest.
