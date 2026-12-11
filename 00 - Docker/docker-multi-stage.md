@@ -2113,10 +2113,26 @@ A base image fails in two opposite ways. The first is staleness: the digest is p
 ### The test for this part
 
 Take the application's final stage and pin its base image to a digest. Simulate a new upstream digest — rebuild with the next patch digest, or with a digest recorded from a later build — and confirm the rebuild runs, the scan gate runs against the new image, and the build log records both digests and the reason. Then check the failure modes: rebuild the same commit twice and confirm the digests match, proving the pin holds; then change the tag to a floating one and confirm the reproducibility check fails. Finally, leave the pinned digest untouched for a simulated thirty days and confirm the staleness alert fires. If a digest can move without a record, the freshness process is a habit, not a system — and habits are what stop working first.
+## Part 19 — The image you ship vs the image you test (2026-12-12)
+
+Every multi-stage build in this file has quietly produced two images: the test image, with its test runner, fixtures, and debug tools, and the ship image, with only the application. Part 15 measured the build; Part 18 kept the base fresh; neither asked the question that matters most — whether the tests passed against the thing that actually ships. A suite that is green against the test image and never run against the ship image has verified a different artefact, and the differences between the two are exactly the places production breaks: a missing package, a different user, an environment variable the test image sets and the ship image does not.
+
+### One Dockerfile, two targets, one truth
+
+The discipline is a single Dockerfile with two targets that share the same base layers: a `test` stage that adds the test dependencies on top of the application stage, and a `final` stage that copies only the application. The test stage is never shipped and the final stage is never tested in the full suite — but the final stage is smoke-tested, every time, with the same smoke test that runs against the test image. The smoke test is small on purpose: the process starts, the health endpoint answers, and one real request completes. It is not the suite; it is the proof that the suite's subject and the shipped artefact are the same application.
+
+What the smoke test catches is the class of failure the suite cannot see. A dependency the code imports but the final stage does not install. A file the application reads at startup that the test stage copies in as a fixture and the final stage never receives. A default the test image sets in its environment and the ship image leaves unset, so the application starts in one and crashes in the other. Each of these has shipped, in real systems, behind a green suite — because the suite ran against the image that had everything, and production ran the image that did not.
+
+### Keeping the test image honest
+
+The test image has the opposite failure mode: it can pass tests the ship image would fail, not because of what is missing, but because of what is extra. A test that shells out to a debug tool, reads a fixture only the test stage contains, or depends on a package that is a test dependency and nothing else will pass in the test image and never run in production — which is fine, until the day someone runs the suite against the ship image and discovers half of it was testing the test image. The rule is simple to state and worth enforcing in review: a test may use the test image's extras to set up and assert, but the behaviour it asserts must be behaviour the ship image has. A test that cannot run against the final image's code is a test of the harness, and it belongs in the harness's own suite.
+
+Two checks keep both images honest, and both belong in the pipeline. First, diff the installed packages of the two images and confirm the difference is exactly the test dependencies — nothing the application needs, nothing unexplained. Second, run the smoke test against the final image on every build, not just when the Dockerfile changes: the Dockerfile is not the only thing that decides what ships, and a dependency change can move a package from one stage to the other without touching it.
+
+### The test for this part
+
+Build both targets from the same Dockerfile and run the full suite against the test image, then the smoke test against the final image, and confirm both pass. Then break the ship image on purpose: remove a runtime dependency from the final stage, and confirm the smoke test fails while the suite stays green — that is the gap this part exists to close. Then break the test image the other way: add a test that depends on a test-only tool, and confirm it passes in the test image and is marked as harness-only, not as application behaviour. Finally, diff the two images' package lists and confirm the difference is exactly the test dependencies. If the suite can go green while the ship image cannot start, the pipeline is testing the wrong artefact.
 
 ### What I will add next in this file
 
-
-### What I will add next in this file
-
-- Part 19: the image you ship vs the image you test — keeping the test image honest.
+- Part 20: the runbook for a broken build — what to do when the pipeline goes red at 5pm.
