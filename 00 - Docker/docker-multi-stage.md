@@ -2133,6 +2133,26 @@ Two checks keep both images honest, and both belong in the pipeline. First, diff
 
 Build both targets from the same Dockerfile and run the full suite against the test image, then the smoke test against the final image, and confirm both pass. Then break the ship image on purpose: remove a runtime dependency from the final stage, and confirm the smoke test fails while the suite stays green — that is the gap this part exists to close. Then break the test image the other way: add a test that depends on a test-only tool, and confirm it passes in the test image and is marked as harness-only, not as application behaviour. Finally, diff the two images' package lists and confirm the difference is exactly the test dependencies. If the suite can go green while the ship image cannot start, the pipeline is testing the wrong artefact.
 
+## Part 20 — The runbook for a broken build (2026-12-13)
+
+Parts 1–19 built the pipeline; this part is for the evening it goes red. A broken build at 5pm is not primarily a technical problem — it is a decision problem under time pressure, and the decisions are predictable enough to write down in advance. The runbook is short, lives with the pipeline definition, and answers three questions in order: is it the code, is it the pipeline, and does anything need to ship tonight.
+
+### First, classify — do not fix
+
+The first step is classification, not repair. Read the failing stage name before the log: a test failure, a scan-gate failure, a build failure, and a push failure are four different incidents wearing one red tick. A test failure on the change under review is the pipeline working; the fix belongs to the author, tomorrow if need be. A scan failure on an unchanged base is Part 18's staleness arriving as an alarm. A build failure with no code change — a registry timeout, a cache miss that became a network error, a base digest that no longer resolves — is pipeline breakage, and the runbook says so plainly, because the most expensive 5pm mistake is a team debugging application code for an infrastructure fault.
+
+Classification has a time box: ten minutes to name the failing stage and whether the same commit built green before. Re-running the pipeline once is part of classification — a flake that passes on re-run is recorded as a flake, with the stage named, not celebrated and forgotten. A second re-run without a hypothesis is not classification; it is gambling, and the runbook forbids it.
+
+### Ship, hold, or roll back
+
+Only after classification comes the shipping decision, and it is made against rules written when nobody was tired. If the failure is in the change and the change is not urgent, it holds until morning — no exceptions negotiated at 5pm. If production is broken and the fix is the change that will not build, the rollback of the last deploy is the first move, not a heroic pipeline repair: restore service from the previous digest (Part 16's log names it), then fix the build with the pressure off. If the pipeline itself is broken and a release must ship, the runbook names the manual path — build locally from the pinned Dockerfile, smoke-test the final image (Part 19), push by digest, record it in the build log by hand — and names who may authorise it. A manual path invented during the incident will skip the smoke test; a manual path written in advance will not.
+
+Whatever was decided is written in the build log the same evening: failing stage, classification, decision, and who made it. The next morning's fix starts from that record, not from memory. A runbook that is used and not updated is worse than none, so the morning fix includes one line: what the runbook got wrong.
+
+### The test for this part
+
+Break the build four ways — a failing test, a scan finding, an unresolvable base digest, a registry push failure — and walk the runbook for each, timed: classification inside ten minutes, correct stage named, shipping decision taken from the written rules without negotiation. Then simulate the urgent case: production broken, fix unbuildable, and confirm the rollback from the previous digest happens before any pipeline repair is attempted. Finally, run the manual path once, end to end, on a quiet day, including the smoke test and the hand-written log entry. If the runbook cannot be followed by the person on call without its author in the room, it is a memoir, not a runbook.
+
 ### What I will add next in this file
 
-- Part 20: the runbook for a broken build — what to do when the pipeline goes red at 5pm.
+- Part 21: signing the image — provenance, and proving the artefact came from this pipeline.
