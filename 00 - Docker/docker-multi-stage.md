@@ -2153,6 +2153,20 @@ Whatever was decided is written in the build log the same evening: failing stage
 
 Break the build four ways — a failing test, a scan finding, an unresolvable base digest, a registry push failure — and walk the runbook for each, timed: classification inside ten minutes, correct stage named, shipping decision taken from the written rules without negotiation. Then simulate the urgent case: production broken, fix unbuildable, and confirm the rollback from the previous digest happens before any pipeline repair is attempted. Finally, run the manual path once, end to end, on a quiet day, including the smoke test and the hand-written log entry. If the runbook cannot be followed by the person on call without its author in the room, it is a memoir, not a runbook.
 
+## Part 21 — Signing the image: provenance (2026-12-14)
+
+Parts 15–20 measured the build, kept the base fresh, separated the ship image from the test image, and wrote the runbook for a broken build. All of them assume the image in the registry is the image the pipeline built. Signing is how that assumption becomes a check: the pipeline signs the digest it pushed, deployment verifies the signature before running anything, and an image that arrived by any other route — a laptop push, a compromised registry account, a manual path that skipped its steps — does not run, however plausible its tag looks.
+
+### Sign the digest, verify at deploy
+
+The signature covers the digest, never the tag. A tag is a movable label; signing it signs whatever it points at today. The pipeline signs the exact digest from Part 16's build log, and the deploy step verifies three things before starting the container: the signature is valid, the signer is this pipeline's identity and not merely some key the registry accepts, and the digest being deployed is the digest that was signed. Provenance rides with the signature: which commit, which pipeline run, which base digest — the same facts the build log records, now attached to the artefact itself so they can be checked by someone who was not watching the build.
+
+The manual path from Part 20 is where signing earns its keep. That path exists for the evening the pipeline is down, and it must still produce a signed image — with a named human signer, recorded in the log — or deployment refuses it. A manual path that bypasses signing is a standing invitation to use it for convenience, and the first unsigned image that runs makes every signature after it decorative.
+
+### The test for this part
+
+Push an image through the pipeline and confirm deployment verifies signature, signer, and digest before starting it. Then break it three ways: push the same tag pointing at a different digest and confirm verification fails on the digest; sign with a different identity and confirm it fails on the signer; deploy an unsigned image and confirm it is refused, not warned about. Finally, walk the manual path and confirm it produces a signed image with the human signer named, and that the provenance answers commit, run, and base digest without opening the build log. If an unsigned image can run with a warning, signing is a label; the refusal is the feature.
+
 ### What I will add next in this file
 
-- Part 21: signing the image — provenance, and proving the artefact came from this pipeline.
+- Part 22: the registry as a system of record — retention, garbage collection, and what must never be deleted.
