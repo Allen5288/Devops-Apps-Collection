@@ -2167,6 +2167,20 @@ The manual path from Part 20 is where signing earns its keep. That path exists f
 
 Push an image through the pipeline and confirm deployment verifies signature, signer, and digest before starting it. Then break it three ways: push the same tag pointing at a different digest and confirm verification fails on the digest; sign with a different identity and confirm it fails on the signer; deploy an unsigned image and confirm it is refused, not warned about. Finally, walk the manual path and confirm it produces a signed image with the human signer named, and that the provenance answers commit, run, and base digest without opening the build log. If an unsigned image can run with a warning, signing is a label; the refusal is the feature.
 
+## Part 22 — The registry as a system of record (2026-12-15)
+
+Parts 16 and 21 made the registry hold the evidence: the build log names the digest, the signature proves the pipeline built it. That only works while the digest still exists. Registries fill up, someone enables a retention policy to control cost, and the first thing garbage collection deletes is the old, untagged, unglamorous image that Part 20's rollback needs at 5pm on a Friday. Retention is therefore a design decision with a rollback requirement attached, not a storage setting someone toggles when the bill arrives.
+
+### What must never be deleted
+
+Three classes of image are records, not clutter. The digest currently running in production, and the digest before it, because rollback (Part 20) restores the previous digest and a rollback target that was collected is a runbook step that fails when invoked. Any digest named in a build log inside the audit window, because provenance (Part 21) that points at a deleted artefact proves nothing. And the base images pinned by digest for builds still supported, because a rebuild that cannot resolve its base is the broken-build runbook's third failure mode, self-inflicted. Everything else — untagged layers from failed builds, superseded tags beyond the retention window, cache images past their pruning policy (Part 13) — is fair game, and deleting it is what keeps the registry affordable enough that nobody reaches for a blunt policy.
+
+The mechanism matters as much as the rule. Retention runs on tags and age; protection runs on digests and references. A policy that keeps "the last ten tags" can still collect the running digest if it was deployed by digest and its tag moved on — which is exactly how Parts 16 and 21 say deployment should work. So the protection list is generated from the same sources that name digests elsewhere: the deployment record, the build log, the pinned bases in the Dockerfiles. Garbage collection then deletes what is old and unreferenced, and reports what it deleted, so a missing digest is a queryable event rather than a surprise.
+
+### The test for this part
+
+List the digests that must survive — running, previous, build-logged inside the audit window, pinned bases — and confirm each is protected by digest, not by a tag that could move. Run retention in report-only mode and confirm it proposes deleting only unreferenced, out-of-window images, then check the rollback drill from Part 20 still resolves the previous digest after a real collection run. Finally, delete a tag that points at the running digest and confirm the digest survives. If retention can delete what rollback needs, the registry is a cache with delusions of record; if nothing is ever deleted, the bill will eventually make the decision badly and all at once.
+
 ### What I will add next in this file
 
-- Part 22: the registry as a system of record — retention, garbage collection, and what must never be deleted.
+- Part 23: the build cache as a shared service — who may write it, and what a poisoned cache costs.
