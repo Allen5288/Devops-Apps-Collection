@@ -2181,6 +2181,20 @@ The mechanism matters as much as the rule. Retention runs on tags and age; prote
 
 List the digests that must survive — running, previous, build-logged inside the audit window, pinned bases — and confirm each is protected by digest, not by a tag that could move. Run retention in report-only mode and confirm it proposes deleting only unreferenced, out-of-window images, then check the rollback drill from Part 20 still resolves the previous digest after a real collection run. Finally, delete a tag that points at the running digest and confirm the digest survives. If retention can delete what rollback needs, the registry is a cache with delusions of record; if nothing is ever deleted, the bill will eventually make the decision badly and all at once.
 
+## Part 23 — The build cache as a shared service (2026-12-16)
+
+Parts 12 to 14 treated the registry cache as a speed-up with a pruning policy. Shared across a team and across CI runners, it becomes something else: a service that other people's builds trust. A cache hit means "someone built this layer before and you may reuse it", and the build does not re-check the work. That trust is the point — it is also the risk. Whoever can write to the cache can decide what ends up in images built by everyone who reads from it, without ever touching a Dockerfile or passing a review.
+
+### Write access is release access
+
+So cache write permission is granted like release permission, not like storage. CI identities write; developer laptops read, or write only to a namespace no release build reads. Cache entries are keyed by content — the inputs that produced the layer — and a release build that imports cache records which cache, and whose entry, it trusted, in the same build log Part 16 already keeps. Signing (Part 21) still verifies the final image, but a poisoned layer inside a correctly signed image is signed poison: provenance says the pipeline built it, and it did, from inputs it should not have trusted. The defence is upstream — restrict writers, separate the cache release builds read from the cache experiments write, and treat a cache miss on a release build as normal rather than a reason to widen trust to make it hit.
+
+The economics cut the same way. A shared cache that nobody may write to safely is still worth having for base layers and dependency installs, which are most of the minutes. The layers that must never come from a shared cache are the ones carrying secrets, generated credentials, or customer data — those are built fresh or not at all, and Part 13's invalidation rules already say why they change often enough that caching them buys little.
+
+### The test for this part
+
+List who can write each cache namespace a release build reads, and confirm every writer is a CI identity with release-grade protection. Plant a wrong layer in a writable namespace, run a release build that would import it, and confirm it either refuses or the build log names the untrusted source plainly. Then revoke a writer and confirm builds still succeed, slower. Finally, check that no layer containing a secret is ever exported to the shared cache. If a laptop can poison a release image through the cache, the cache is a side door around review; if only the pipeline writes and the log says what was trusted, it is the speed-up Parts 12 to 14 intended.
+
 ### What I will add next in this file
 
-- Part 23: the build cache as a shared service — who may write it, and what a poisoned cache costs.
+- Part 24: multi-stage builds for compiled languages — the builder/runtime split done properly.
