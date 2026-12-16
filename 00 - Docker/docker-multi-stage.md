@@ -2195,6 +2195,20 @@ The economics cut the same way. A shared cache that nobody may write to safely i
 
 List who can write each cache namespace a release build reads, and confirm every writer is a CI identity with release-grade protection. Plant a wrong layer in a writable namespace, run a release build that would import it, and confirm it either refuses or the build log names the untrusted source plainly. Then revoke a writer and confirm builds still succeed, slower. Finally, check that no layer containing a secret is ever exported to the shared cache. If a laptop can poison a release image through the cache, the cache is a side door around review; if only the pipeline writes and the log says what was trusted, it is the speed-up Parts 12 to 14 intended.
 
+## Part 24 — Multi-stage builds for compiled languages (2026-12-17)
+
+Compiled languages are where multi-stage builds earn their keep, because the builder and the runtime want almost nothing in common. The builder needs a compiler, headers, build tools, and the full dependency tree; the runtime needs the binary, its shared libraries, and as little else as possible. Shipping the builder stage means shipping a compiler to production — larger pulls, slower cold starts, and a ready-made toolkit for anyone who gets a shell. The split is the whole point: build in a fat stage, copy the artefact into a thin one, and let everything else stay behind.
+
+### Static where you can, explicit where you cannot
+
+The cleanest version is a static binary: build with CGO disabled in Go, or a musl target in Rust, and the runtime stage can be scratch or distroless — no shell, no package manager, nothing to patch but the binary itself. Where static linking is not realistic, the runtime stage must name its shared libraries explicitly rather than inheriting them by copying broad directories; a binary that runs in the builder and fails in the runtime with a missing library is the classic symptom, and it should fail in CI, not on the first deploy. Copy the artefact and its declared dependencies, run as a non-root user, and keep the entrypoint the binary itself rather than a shell wrapper that swallows signals.
+
+Cache behaviour differs from interpreted builds too. Dependency compilation is the expensive layer, so the manifest-first ordering from earlier parts matters more, not less: copy the lockfile, build dependencies, then copy source, so a source-only change does not recompile the world. Build cache mounts for the compiler's own cache directory speed this further, with the trust rules from Part 23 applying unchanged — a shared compiler cache is still a shared cache.
+
+### The test for this part
+
+Build the image and confirm the runtime stage contains no compiler, shell, or package manager, and that the binary starts as non-root and handles SIGTERM directly. Remove one declared shared library and confirm CI fails at build or smoke-test time, not in production. Touch one source file and confirm the dependency layer is reused from cache. Finally, compare the runtime image size against the builder stage and record both numbers; if they are close, the split is decorative. If the production image can compile code, the builder leaked; if it can only run the artefact, the split is doing its job.
+
 ### What I will add next in this file
 
-- Part 24: multi-stage builds for compiled languages — the builder/runtime split done properly.
+- Part 25: image signing and provenance — proving the image came from the pipeline.
