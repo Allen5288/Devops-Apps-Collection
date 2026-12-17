@@ -2209,6 +2209,20 @@ Cache behaviour differs from interpreted builds too. Dependency compilation is t
 
 Build the image and confirm the runtime stage contains no compiler, shell, or package manager, and that the binary starts as non-root and handles SIGTERM directly. Remove one declared shared library and confirm CI fails at build or smoke-test time, not in production. Touch one source file and confirm the dependency layer is reused from cache. Finally, compare the runtime image size against the builder stage and record both numbers; if they are close, the split is decorative. If the production image can compile code, the builder leaked; if it can only run the artefact, the split is doing its job.
 
+## Part 25 — Image signing and provenance (2026-12-18)
+
+Everything in this file so far proves an image was built well; none of it proves the image running in production is the one the pipeline built. Between the registry push and the deploy, an image is just a name and a digest, and anyone or anything that can push to the registry can put different bytes behind that name. Signing closes the gap: the pipeline signs the image digest at build time, and the deploy path verifies the signature before running it, so "came from our pipeline" becomes a checkable fact instead of a hope based on who had credentials.
+
+### Sign the digest, verify at the gate
+
+The signature must cover the digest, not the tag, because tags move and digests do not — signing `app:latest` signs a pointer, and the pointer can be re-aimed after signing. Keyless signing tied to the pipeline's workload identity removes the long-lived private key that otherwise becomes the most valuable secret in the organisation; the signature then attests that a specific workflow in a specific repository produced this digest, which is exactly the claim the deploy gate wants to check. Provenance attestation goes one step further and records how the image was built — source commit, builder, build parameters — signed the same way, so an auditor can answer "what is in production and where did it come from" from the artefact itself rather than from build logs that may have rotated away.
+
+Verification has to live where it cannot be skipped: admission control in the cluster, or the deploy step itself, refusing unsigned or wrongly-signed digests by default. A verify step that only warns is documentation, not a gate, and the first incident will reveal it was never enforced. The failure mode to plan for is the legitimate emergency — a hand-built hotfix image during an outage — which needs a break-glass path that is explicit, logged, and rare, rather than a quiet habit of bypassing the gate whenever the pipeline is slow. Base images belong in the same story: verifying the runtime base digest from Part 17's freshness work means the chain of trust starts before the first line of the Dockerfile, not after it.
+
+### The test for this part
+
+Push an unsigned image to the registry and confirm the deploy path refuses it. Re-tag a signed digest under a new name and confirm verification still passes, because the digest is what was signed; then push different bytes under the signed tag and confirm verification fails. Read the provenance attestation for the running image and confirm it names the source commit that is actually deployed. Finally, exercise the break-glass path once and confirm it leaves an audit record a human will see. If an unsigned image can reach production by any route, signing is decoration; if the gate checks the digest every time, the registry stops being a trust boundary you hope about.
+
 ### What I will add next in this file
 
-- Part 25: image signing and provenance — proving the image came from the pipeline.
+- Part 26: SBOMs — listing what is inside the image, and keeping the list honest.
