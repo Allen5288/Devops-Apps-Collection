@@ -2223,6 +2223,20 @@ Verification has to live where it cannot be skipped: admission control in the cl
 
 Push an unsigned image to the registry and confirm the deploy path refuses it. Re-tag a signed digest under a new name and confirm verification still passes, because the digest is what was signed; then push different bytes under the signed tag and confirm verification fails. Read the provenance attestation for the running image and confirm it names the source commit that is actually deployed. Finally, exercise the break-glass path once and confirm it leaves an audit record a human will see. If an unsigned image can reach production by any route, signing is decoration; if the gate checks the digest every time, the registry stops being a trust boundary you hope about.
 
+## Part 26 — SBOMs: listing what is inside (2026-12-19)
+
+Part 25 proved an image came from the pipeline; it says nothing about what is inside it. When a vulnerability is disclosed in a library, the first question is "which of our images contain it, and which version" — and without an inventory, answering means pulling and scanning every image while the clock runs. An SBOM, a software bill of materials, is that inventory: a machine-readable list of every package in the image with versions and identifiers, generated at build time and attached to the image digest alongside the signature and provenance from Part 25. The list turns a fleet-wide emergency into a query.
+
+### Generate at build, attach to the digest, query on disclosure
+
+The SBOM must be generated from the final image, not from the lockfile, because the image contains more than the application: the base image's OS packages, the runtime, anything the multi-stage copy dragged in. A lockfile-derived list misses exactly the layers nobody remembers installing. Generation belongs in the pipeline after the final stage is assembled, in a standard format (SPDX or CycloneDX) so scanners and auditors can consume it without bespoke parsing, and it is attached to the digest as a signed attestation — an unsigned SBOM is a claim anyone can edit, and a tag-attached one can be re-pointed at different bytes, the same trap Part 25 closed for signatures.
+
+Keeping the list honest is the ongoing work. An SBOM generated once and never regenerated describes an image that no longer exists, so generation is part of every build, not a release ceremony. The disclosure workflow is the payoff to rehearse: given a package name and affected versions, query the SBOMs of everything currently deployed and get the affected digests in minutes, then rebuild those from the freshness process in Part 18. The SBOM also feeds the scan gate from earlier parts — scanning the inventory is faster and more complete than scanning the filesystem — but it does not replace the scan, because the inventory is only as truthful as the generator that produced it.
+
+### The test for this part
+
+Pick a package known to be in the runtime image only via the base layer and confirm it appears in the SBOM with the correct version; if only application dependencies are listed, the generator read the lockfile, not the image. Verify the SBOM attestation against the deployed digest and confirm a re-tagged different image fails the check. Run the disclosure drill: name a package, produce the list of deployed digests containing it, and time it — minutes is the standard, an afternoon of pulling images means the inventory is not queryable. Finally, rebuild with one dependency bumped and confirm the SBOM diff shows exactly that change. If the list cannot answer "are we affected" faster than scanning everything, it is paperwork; if it can, it is the cheapest incident response the pipeline owns.
+
 ### What I will add next in this file
 
-- Part 26: SBOMs — listing what is inside the image, and keeping the list honest.
+- Part 27: image promotion — the same digest from staging to production, never a rebuild.
