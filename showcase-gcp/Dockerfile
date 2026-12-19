@@ -8,6 +8,8 @@ RUN npm run test && npm run build
 
 # ---- Stage 2: minimal non-root runtime ----
 FROM node:22-alpine
+# Pick up patched OS packages (busybox) ahead of the next base-image refresh
+RUN apk upgrade --no-cache
 ARG GIT_SHA=dev
 ARG BUILT_AT=unknown
 ENV NODE_ENV=production \
