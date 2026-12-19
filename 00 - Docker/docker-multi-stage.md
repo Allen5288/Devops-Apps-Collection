@@ -2237,6 +2237,20 @@ Keeping the list honest is the ongoing work. An SBOM generated once and never re
 
 Pick a package known to be in the runtime image only via the base layer and confirm it appears in the SBOM with the correct version; if only application dependencies are listed, the generator read the lockfile, not the image. Verify the SBOM attestation against the deployed digest and confirm a re-tagged different image fails the check. Run the disclosure drill: name a package, produce the list of deployed digests containing it, and time it — minutes is the standard, an afternoon of pulling images means the inventory is not queryable. Finally, rebuild with one dependency bumped and confirm the SBOM diff shows exactly that change. If the list cannot answer "are we affected" faster than scanning everything, it is paperwork; if it can, it is the cheapest incident response the pipeline owns.
 
+## Part 27 — Image promotion: the same digest, never a rebuild (2026-12-20)
+
+The most common way staging stops meaning anything is rebuilding for production. The image that passed tests in staging is rebuilt from the same commit for prod, and everyone assumes the bytes are the same — but the base image moved, a package repository served a newer patch, the build cache was cold, and prod is running an artefact that was never tested anywhere. Promotion closes that gap: build once, test that digest, and move the same digest through environments by re-tagging or by recording it in each environment's deployment manifest. The commit is the source; the digest is the artefact; only the artefact gets promoted.
+
+### Promotion is a pointer move with a paper trail
+
+Mechanically, promotion is small: the registry holds the digest, staging runs it, and promotion updates the production reference to that exact digest — the signature, provenance, and SBOM from Parts 25 and 26 travel with it because they were attached to the digest, not the environment. Configuration is what differs between environments, injected at deploy time, never baked per environment; an image that needs a rebuild to change a setting has configuration in the wrong layer, and every environment-specific build is another untested artefact. The promotion record — who promoted which digest, when, from which staging run, with which test evidence — is the audit trail Part 25's provenance starts and the deploy gate checks: production accepts digests that were promoted, not digests that merely exist.
+
+Rollback becomes the same operation in reverse, which is the quiet payoff. Rolling back is re-pointing production at the previous promoted digest, an artefact already known to run, instead of rebuilding an old commit under today's base images and hoping. Retention follows from that: promoted digests and their attestations are kept for as long as rollback to them is a real option, and the registry pruning from Part 13 must never delete a digest any environment still references or might roll back to.
+
+### The test for this part
+
+Promote a digest from staging to production and confirm the running image digest in both environments is byte-identical, with signature and SBOM verification passing in production without a rebuild. Change an environment setting and confirm no new image was built. Roll back and confirm production returns to the previous digest in minutes, with the promotion record showing both moves. Finally, try to deploy a freshly built, never-promoted digest to production and confirm the gate refuses it. If production can run an artefact staging never saw, promotion is a habit; if only promoted digests deploy, staging evidence actually means something.
+
 ### What I will add next in this file
 
-- Part 27: image promotion — the same digest from staging to production, never a rebuild.
+- Part 28: image retention — how long promoted digests and attestations are kept, and what pruning must never touch.
