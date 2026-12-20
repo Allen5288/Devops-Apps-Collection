@@ -2251,6 +2251,21 @@ Rollback becomes the same operation in reverse, which is the quiet payoff. Rolli
 
 Promote a digest from staging to production and confirm the running image digest in both environments is byte-identical, with signature and SBOM verification passing in production without a rebuild. Change an environment setting and confirm no new image was built. Roll back and confirm production returns to the previous digest in minutes, with the promotion record showing both moves. Finally, try to deploy a freshly built, never-promoted digest to production and confirm the gate refuses it. If production can run an artefact staging never saw, promotion is a habit; if only promoted digests deploy, staging evidence actually means something.
 
+
+## Part 28 — Image retention: what pruning must never touch (2026-12-21)
+
+Part 27 made promotion a pointer move and rollback a re-point; both depend on old digests still existing when they are needed. Retention is the policy that keeps that true without keeping everything forever. Registries grow quietly — every build pushes a digest, every branch leaves artefacts — and the bill or the clutter eventually invites a cleanup. A cleanup that deletes by age alone will eventually delete the digest production is running, the one staging is about to promote, or the last known-good rollback target, and it will do so on a schedule, at night, correctly following the rule someone wrote.
+
+### Keep by reference, expire by policy
+
+The safe rule is reference-based, not age-based. A digest is retained while any environment references it, while it is the current rollback target for any environment, or while a promotion record from Part 27 names it within the rollback window. Everything else — unpromoted branch builds, superseded digests past their window — expires on a stated schedule, and the schedule is the policy: how long unpromoted builds live, how many promoted generations are kept, and who can extend a hold during an incident. Attestations travel with the digest: signature, provenance, and SBOM from Parts 25 and 26 are retained exactly as long as the image they describe, because an image whose SBOM was pruned is an image the disclosure drill can no longer answer for.
+
+Pruning itself needs the same care as a deploy. It runs dry first, listing what would be deleted and why each item qualifies, and the list is reviewable before anything is removed. It never deletes by tag pattern alone, because tags are pointers that move — the digest a tag named yesterday is not the digest it names today. And retention is tested by rollback, not by inspection: the proof that retention works is that last month's promoted digest can still be deployed, verified, and run, not that a policy document says it should exist.
+
+### The test for this part
+
+List every digest any environment references or could roll back to and confirm the retention policy keeps all of them, with their attestations. Run pruning in dry-run mode and confirm nothing referenced, promoted within the window, or under incident hold appears on the deletion list. Deploy the oldest retained promoted digest to a scratch environment and confirm signature and SBOM verification pass. Finally, confirm unpromoted builds older than the stated window are actually gone — retention that keeps everything is not a policy, it is a bill. If rollback depends on an image nobody promised to keep, retention is luck; if references decide what lives, pruning is housekeeping instead of hazard.
+
 ### What I will add next in this file
 
-- Part 28: image retention — how long promoted digests and attestations are kept, and what pruning must never touch.
+- Part 29: registry access control — who may push, pull, and promote, and how that is audited.
