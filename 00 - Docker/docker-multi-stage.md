@@ -2266,6 +2266,21 @@ Pruning itself needs the same care as a deploy. It runs dry first, listing what 
 
 List every digest any environment references or could roll back to and confirm the retention policy keeps all of them, with their attestations. Run pruning in dry-run mode and confirm nothing referenced, promoted within the window, or under incident hold appears on the deletion list. Deploy the oldest retained promoted digest to a scratch environment and confirm signature and SBOM verification pass. Finally, confirm unpromoted builds older than the stated window are actually gone — retention that keeps everything is not a policy, it is a bill. If rollback depends on an image nobody promised to keep, retention is luck; if references decide what lives, pruning is housekeeping instead of hazard.
 
+
+## Part 29 — Registry access control: who may push, pull, and promote (2026-12-22)
+
+Parts 25 to 28 assumed the registry contents could be trusted once signing, SBOMs, promotion, and retention were in place. Access control is what makes that assumption hold: if anyone with a leaked token can push over a release tag or pull a private image, the signature checks verify an artefact the wrong person published. The registry is a production system with its own principals, and its permissions deserve the same design as the application's.
+
+### Push, pull, and promote are different powers
+
+The three powers separate cleanly. Pull is the widest: runtimes and developers read images, scoped per repository, with production pull credentials that cannot push anything. Push is narrow: CI identities push build digests to staging repositories, and no human pushes release artefacts by hand, because a hand-pushed image has no build provenance from Part 25 however honest the pusher. Promote is the narrowest: the identity that moves a digest from staging to production under Part 27 is neither the builder nor the runtime, so a compromised CI job cannot promote its own output and a compromised runtime cannot publish. Tokens are short-lived and scoped to one repository and one power; a long-lived, registry-wide token in a CI secret is a standing invitation, and its rotation date belongs in the runbook, not in someone's memory.
+
+Audit closes the loop. Every push, pull of a production digest, promotion, and retention deletion from Part 28 is logged with principal, digest, and time, and the log is reviewed for the shapes that matter: pushes outside CI, pulls from unexpected networks, promotions with no matching staging record. Break-glass access exists — an incident may need a human to pull or pin a digest at 3 a.m. — but it is named, time-boxed, and alarmed, not a shared admin account everyone already knows the password to.
+
+### The test for this part
+
+List every principal that can push, pull, and promote each production repository and confirm the three sets are different, with no human in the push set. Try to push with a runtime pull credential and confirm refusal; try to promote with the CI push identity and confirm refusal. Check token ages and scopes and confirm none is long-lived or registry-wide. Finally, pull a production digest and confirm the audit log names the principal and digest, then confirm a break-glass grant alarms and expires. If one leaked token can publish and promote, the registry is the softest target in the pipeline; if the powers are separated, compromise of any one identity stops at its own boundary.
+
 ### What I will add next in this file
 
-- Part 29: registry access control — who may push, pull, and promote, and how that is audited.
+- Part 30: the registry as a dependency — mirroring, outage behaviour, and what deploys do when it is down.
