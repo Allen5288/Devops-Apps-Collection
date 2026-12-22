@@ -2281,6 +2281,20 @@ Audit closes the loop. Every push, pull of a production digest, promotion, and r
 
 List every principal that can push, pull, and promote each production repository and confirm the three sets are different, with no human in the push set. Try to push with a runtime pull credential and confirm refusal; try to promote with the CI push identity and confirm refusal. Check token ages and scopes and confirm none is long-lived or registry-wide. Finally, pull a production digest and confirm the audit log names the principal and digest, then confirm a break-glass grant alarms and expires. If one leaked token can publish and promote, the registry is the softest target in the pipeline; if the powers are separated, compromise of any one identity stops at its own boundary.
 
+## Part 30 — The registry as a dependency: outages, mirroring, and deploy behaviour (2026-12-23)
+
+Parts 25 to 29 treated the registry as the trusted home of signed, retained, access-controlled images. It is also a dependency like any other: it can be down, slow, rate-limited, or unreachable from one network while fine from another, and every deploy, scale-up, and rollback in this file quietly assumes it answers. Designing for its absence is what separates a registry outage from a production outage.
+
+### What still works when it does not
+
+The first question is blast radius. Running containers keep running; what breaks is starting new ones — deploys, autoscaling, node replacement, rollback to a digest from Part 28 that is not already on the node. The mitigations layer. Nodes cache pulled images, and the deployment policy states how long a cached digest may be reused, so a short outage delays change rather than stopping service. A mirror or pull-through cache inside the production network serves the digests production actually runs, turning an external outage into a cache hit; the mirror holds promoted digests and their attestations, not the whole registry, and its contents follow the retention policy rather than drifting. Builds queue instead of failing where they can, and CI distinguishes "registry unreachable, retry" from "image invalid, stop", because paging a human for the first and auto-retrying the second are both wrong.
+
+Rate limits are the quiet version of the same failure: anonymous pulls from shared egress addresses exhaust quotas that nobody owned. Authenticated pulls with the scoped credentials from Part 29, plus the mirror, keep production traffic off public limits entirely. The runbook states the degraded modes plainly — deploys paused, scaling limited to cached digests, rollback available to named digests — so an incident starts from known behaviour instead of discovery.
+
+### The test for this part
+
+Block registry access from a staging network and confirm running workloads are unaffected, a scale-up succeeds from cache or mirror, and a deploy of an uncached digest queues with a clear reason rather than failing obscurely. Confirm the mirror serves promoted digests with signature and SBOM verification intact, and that production pulls are authenticated and never anonymous. Finally, read the runbook's degraded-mode list against what the drill actually did and fix whichever disagrees. If a registry outage becomes a production outage by surprise, the dependency was unexamined; if deploys pause and service continues, the registry is infrastructure with a failure mode, not a single point of hope.
+
 ### What I will add next in this file
 
-- Part 30: the registry as a dependency — mirroring, outage behaviour, and what deploys do when it is down.
+- Part 31: image promotion across registries — moving digests between clouds without rebuilding.
