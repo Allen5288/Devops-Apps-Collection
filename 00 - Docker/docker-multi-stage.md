@@ -2295,6 +2295,20 @@ Rate limits are the quiet version of the same failure: anonymous pulls from shar
 
 Block registry access from a staging network and confirm running workloads are unaffected, a scale-up succeeds from cache or mirror, and a deploy of an uncached digest queues with a clear reason rather than failing obscurely. Confirm the mirror serves promoted digests with signature and SBOM verification intact, and that production pulls are authenticated and never anonymous. Finally, read the runbook's degraded-mode list against what the drill actually did and fix whichever disagrees. If a registry outage becomes a production outage by surprise, the dependency was unexamined; if deploys pause and service continues, the registry is infrastructure with a failure mode, not a single point of hope.
 
+## Part 31 — Image promotion across registries: moving digests without rebuilding (2026-12-24)
+
+Part 27 promoted a digest between environments in one registry. Many estates have more than one registry — a build registry, a production registry in another account or cloud, a customer-facing one — and the image must cross between them. The rule that survives the crossing is the same: promote the digest, never rebuild for the destination, because a rebuild is a different image wearing the same tag.
+
+### Copy the manifest, carry the evidence
+
+Promotion copies the manifest and its layers by digest, so the destination holds bit-identical content; tools that retag by pulling and pushing through a workstation can still preserve digests if they copy manifests rather than re-exporting layers, and the promotion job verifies the destination digest equals the source before declaring success. Signatures, SBOMs, and provenance attestations from Parts 25 and 26 travel with the image or are re-verified at the destination — an image that arrives without its evidence arrives as an unknown binary, however trusted the source registry was. Access follows Part 29 in both registries: the promotion identity can read the source and write the destination, and nothing else, and each crossing is audit-logged with both digests and the approving change.
+
+Failure modes are mundane and therefore planned: a partial copy leaves layers without a manifest (harmless, cleaned by retention), a destination outage queues promotion like the registry-dependency behaviour in Part 30, and a digest mismatch stops the line rather than promoting whatever arrived. Retention in Part 28 applies per registry, with the production registry keeping promoted digests longest.
+
+### The test for this part
+
+Promote a digest to a second registry and confirm the destination digest is identical, signature and SBOM verify there, and a deploy from the destination runs the same image. Interrupt a copy midway and confirm no partial image is deployable and the retry completes cleanly. Try to promote with a build-only identity and confirm refusal at the destination. Finally, read the audit log and confirm the crossing names source, destination, digest, and approving change. If crossing registries means rebuilding, environments are running different software under one name; if the digest and its evidence cross intact, promotion is movement, not manufacture.
+
 ### What I will add next in this file
 
-- Part 31: image promotion across registries — moving digests between clouds without rebuilding.
+- Part 32: build reproducibility — proving the same source builds the same image.
