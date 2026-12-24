@@ -2309,6 +2309,20 @@ Failure modes are mundane and therefore planned: a partial copy leaves layers wi
 
 Promote a digest to a second registry and confirm the destination digest is identical, signature and SBOM verify there, and a deploy from the destination runs the same image. Interrupt a copy midway and confirm no partial image is deployable and the retry completes cleanly. Try to promote with a build-only identity and confirm refusal at the destination. Finally, read the audit log and confirm the crossing names source, destination, digest, and approving change. If crossing registries means rebuilding, environments are running different software under one name; if the digest and its evidence cross intact, promotion is movement, not manufacture.
 
+## Part 32 — Build reproducibility: proving the same source builds the same image (2026-12-25)
+
+Parts 25 to 31 sign, scan, retain, and promote a digest. Reproducibility asks the harder question behind them: if the same source were built again, would it produce that digest? A reproducible build turns the image from an artefact you trust into an artefact you can verify, and it exposes every hidden input — timestamps, floating tags, network fetches — that made two builds of one commit differ.
+
+### Pin every input, normalise every timestamp
+
+The inputs are the usual suspects from earlier parts, now treated as a checklist. Base images pinned by digest (Part 18), dependency lockfiles committed and installed in frozen mode, build tools at stated versions, and no network fetches outside the pinned set — a build that downloads "latest" anything is reproducible only by luck. Timestamps are normalised: source-date-epoch style settings so file mtimes, archive entries, and embedded build dates derive from the commit, not the clock. Ordering is deterministic — sorted file lists, stable archive formats — because a tar that records filesystem order records the builder's mood. Build arguments that vary per environment are named and excluded from the reproducible claim, or the claim is scoped to the inputs that were actually fixed.
+
+Verification is a rebuild, not an assertion: CI rebuilds the release commit in a clean environment and compares digests, and a mismatch is investigated like a failing test, with diffing tools naming which layer and which file diverged. Perfect reproducibility across every toolchain is not always reachable; the honest version states what is proven — same digest on rebuild, or same file contents with named metadata differences — rather than claiming the stronger property.
+
+### The test for this part
+
+Build the release commit twice in clean environments, at different times, and compare digests. Change only the build machine's clock and confirm the digest holds. Introduce an unpinned fetch and confirm the rebuild comparison catches it. Read the provenance attestation from Part 25 and confirm a third party could rebuild from what it states. Finally, scope the claim in writing: which inputs are pinned, which vary, and what equality was actually observed. If rebuilding is a leap of faith, the digest is trusted; if rebuilds compare equal on schedule, the image is verified.
+
 ### What I will add next in this file
 
-- Part 32: build reproducibility — proving the same source builds the same image.
+- Part 33: image size budgets — setting, measuring, and enforcing a limit per service.
