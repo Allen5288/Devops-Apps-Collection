@@ -2325,4 +2325,11 @@ Build the release commit twice in clean environments, at different times, and co
 
 ### What I will add next in this file
 
-- Part 33: image size budgets — setting, measuring, and enforcing a limit per service.
+## 2026-12-26 — Part 33: image size budgets
+- Set a budget per image, in the repo, next to the Dockerfile: a number in MB and the reason (pull time on deploy and rollback, registry cost, cold-start on scale-to-zero). A budget without a reason gets raised without thought.
+- Enforce it in CI after the build: fail when the image exceeds the budget or grows more than a set percentage over the main-branch size. Growth within budget is fine; unexplained growth is the thing being caught.
+- Attribute before trimming: print per-layer sizes (`docker history` or the build cache report) in the CI failure, so the PR author sees which layer grew instead of guessing.
+- Trim in order: build tools left in the runtime stage, package-manager caches, test fixtures and docs copied in by a broad `COPY .`, then the base image itself (slim/distroless) — the first three are free, the last changes behaviour.
+- Watch the silent growers: a new dependency with native binaries, a model file or dataset copied in "temporarily", debug symbols. Each is legitimate sometimes; the budget just forces the sentence in the PR that says so.
+- Revisit the budget when the platform changes (new base, new runtime): lower it to lock in wins, or every saving is slowly spent again.
+- Next: Part 34 — build secrets and cache mounts, revisited.
