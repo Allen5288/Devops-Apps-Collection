@@ -2332,4 +2332,12 @@ Build the release commit twice in clean environments, at different times, and co
 - Trim in order: build tools left in the runtime stage, package-manager caches, test fixtures and docs copied in by a broad `COPY .`, then the base image itself (slim/distroless) — the first three are free, the last changes behaviour.
 - Watch the silent growers: a new dependency with native binaries, a model file or dataset copied in "temporarily", debug symbols. Each is legitimate sometimes; the budget just forces the sentence in the PR that says so.
 - Revisit the budget when the platform changes (new base, new runtime): lower it to lock in wins, or every saving is slowly spent again.
-- Next: Part 34 — build secrets and cache mounts, revisited.
+## 2026-12-27 — Part 34: build secrets and cache mounts
+- Build args are not secrets: `ARG` values are visible in image history and metadata. A token passed as a build arg to a published image should be treated as published.
+- Use BuildKit secret mounts: `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci` makes the file available for that step only; it is not committed to any layer. The same pattern covers pip config, NuGet feeds and private registry credentials.
+- SSH mounts for private git dependencies: `--mount=type=ssh` forwards the agent for the clone step, so no private key is copied into the build context or the image.
+- Multi-stage does not save a leaked secret by itself: a secret copied into the build stage is absent from the final image only if nothing copies it across — but it still sits in the build cache and any pushed intermediate stage. Secret mounts remove the question entirely.
+- Cache mounts are the performance twin: `--mount=type=cache,target=/root/.cache/pip` (or the npm/yarn/Go equivalent) keeps the package cache between builds without baking it into a layer, so rebuilds are fast and the image stays lean (Part 33 budget intact).
+- Cache mounts need care in CI: the cache lives on the builder, so ephemeral CI runners need cache export/import (Part 12 registry cache) or the mount starts cold every run. Local speed does not automatically mean CI speed.
+- Audit what you already published: scan image history and layers for the files that should never ship (`.npmrc`, `.env`, key files) — finding one means rotate the credential first, then fix the Dockerfile.
+- Next: Part 35 — signing images and provenance attestations.
