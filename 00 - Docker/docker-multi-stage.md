@@ -2348,4 +2348,12 @@ Build the release commit twice in clean environments, at different times, and co
 - Fail closed, with a usable error: a rejected image must say which check failed, what identity was expected and what was found, and who owns the policy. A bare "verification failed" at deploy time teaches teams to ask for the check to be turned off.
 - Exceptions are explicit and expiring: base images from upstream, emergency hotfix builds, a builder migration — each gets a named exception with an expiry date in policy, not a permanent wildcard. Review the exception list like the flag list: old exceptions are unreviewed risk.
 - Test the rejection path: push an unsigned or wrongly-signed image to a staging namespace and watch it be refused. A verification gate that has never rejected anything is a gate nobody knows works.
-- Next: Part 36 — image promotion gates: what must be true before an image moves to production.
+## 2026-12-29 — Part 36: image promotion gates
+- Promote the digest, never rebuild: the image tested in staging is promoted to production by digest (Part 35), with environment differences injected as configuration. A rebuild for production produces a different artefact that has passed none of the gates.
+- Gates check evidence about this digest: unit and integration tests passed, vulnerability scan within its freshness window, signature and provenance verified, SBOM attached. Evidence keyed to a tag or a branch proves nothing about the bytes being promoted.
+- Add a soak condition where it matters: staging ran this digest for a set period without new error signatures or a rollback. Time in staging is evidence no test suite provides; the period is a policy choice per service criticality.
+- Separate promotion from deployment: promotion marks a digest as approved for production; deployment rolls it out (canary, blue/green) and can roll back to the previous promoted digest. Conflating them makes "approved" and "running" impossible to reason about during an incident.
+- Waivers are explicit, owned and expiring: shipping with a known CVE or a skipped soak needs a named approver, a reason and an expiry recorded with the promotion. A waiver without an expiry becomes the permanent process.
+- Record every promotion: digest, from/to environment, gate results, approver or waiver, timestamp. When production misbehaves, the first question is "what changed and who approved it" — the promotion record answers it without archaeology.
+- Automate the happy path fully: when all gates pass, promotion needs no human click, so the gate is not a bottleneck teams route around. Humans appear only for waivers, which is exactly where judgement belongs.
+- Next: Part 37 — rollback drills: proving the previous image still runs.
