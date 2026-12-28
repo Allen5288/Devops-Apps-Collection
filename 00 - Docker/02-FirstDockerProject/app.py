@@ -45,4 +45,10 @@ def static_about():
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
-    app.run(debug=True, host='0.0.0.0', port=port)
+    # Debug mode exposes the Werkzeug console (remote code execution) so it is opt-in and
+    # only ever bound to loopback unless HOST is set explicitly.
+    debug = os.environ.get('FLASK_DEBUG', '0').lower() in ('1', 'true')
+    host = os.environ.get('HOST', '127.0.0.1')
+    if debug and host != '127.0.0.1':
+        raise SystemExit('Refusing to run debug mode on a non-loopback interface')
+    app.run(debug=debug, host=host, port=port)

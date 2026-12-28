@@ -1,25 +1,33 @@
-version: "3.9"
-
 services:
   scheduler:
     build: scheduler/.
     ports:
       - "81:80"
     depends_on:
-      - database
-  storefront: 
+      database:
+        condition: service_healthy
+  storefront:
     build: storefront/.
     ports:
       - "80:80"
       - "443:443"
     depends_on:
-      - database
-  database: 
-    image: "mysql:${TAG}"
-    env_file:
-      - ./mysql/env_vars
+      database:
+        condition: service_healthy
+  database:
+    image: "mysql:${TAG:-8.4}"
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-ldcsites_wp}"
+      MYSQL_USER: "${MYSQL_USER:-ldcsites_wp}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}"
     volumes:
-      - ./mysql:/docker-entrypoint-initdb.d:ro
+      - ./mysql/db.sql:/docker-entrypoint-initdb.d/db.sql:ro
       - kineteco:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 volumes:
-  kineteco: 
+  kineteco:

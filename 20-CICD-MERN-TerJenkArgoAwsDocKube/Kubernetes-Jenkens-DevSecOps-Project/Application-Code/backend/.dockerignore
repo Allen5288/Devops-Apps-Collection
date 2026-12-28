@@ -37,3 +37,7 @@ yarn-error.log
 .DS_Store
 Thumbs.db
 *.lock
+
+.env
+.env.*
+.git

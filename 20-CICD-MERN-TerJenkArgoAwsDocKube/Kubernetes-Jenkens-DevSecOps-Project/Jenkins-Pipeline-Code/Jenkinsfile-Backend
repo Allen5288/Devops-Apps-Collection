@@ -36,7 +36,7 @@ pipeline {
         stage('Quality Check') {
             steps {
                 script {
-                    waitForQualityGate abortPipeline: false, credentialsId: 'sonar-token' 
+                    waitForQualityGate abortPipeline: true, credentialsId: 'sonar-token' 
                 }
             }
         }
@@ -51,7 +51,7 @@ pipeline {
         stage('Trivy File Scan') {
             steps {
                 dir('Application-Code/backend') {
-                    sh 'trivy fs . > trivyfs.txt'
+                    sh 'trivy fs --severity HIGH,CRITICAL --exit-code 1 . > trivyfs.txt'
                 }
             }
         }

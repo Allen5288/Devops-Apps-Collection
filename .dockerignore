@@ -1,0 +1,11 @@
+# Allowlist-style root .dockerignore for showcase-gcp/Dockerfile builds.
+# Keeps build context small while excluding .git, secrets, submodules, and node_modules.
+*
+!showcase-gcp/
+!showcase-gcp/server.mjs
+!21-CICD-Devsecops-GitAction-Argo-Tictoc/
+!21-CICD-Devsecops-GitAction-Argo-Tictoc/**
+21-CICD-Devsecops-GitAction-Argo-Tictoc/node_modules
+21-CICD-Devsecops-GitAction-Argo-Tictoc/dist
+21-CICD-Devsecops-GitAction-Argo-Tictoc/.git
+21-CICD-Devsecops-GitAction-Argo-Tictoc/.env*

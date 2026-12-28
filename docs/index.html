@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Interactive DevOps & DevSecOps showcase by Allen Xie — 7-stage CI/CD pipeline with Trivy & CycloneDX SBOM, 13-part Docker multi-stage build metrics, Kubernetes/Docker Compose architecture, and GCP Cloud Run deploy.">
+<meta name="description" content="Interactive DevOps & DevSecOps showcase by Allen Xie — 7-stage CI/CD pipeline with Trivy & CycloneDX SBOM, 32-part Docker multi-stage build metrics, Kubernetes/Docker Compose architecture, and GCP Cloud Run deploy.">
 <link rel="icon" href="data:,">
 <title>DevOps Apps Collection — DevSecOps, Docker &amp; GCP Cloud Run Showcase | Allen Xie</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -146,9 +146,12 @@
     .stage-strip{grid-template-columns:repeat(2,1fr)}
     .nav{display:none}
   }
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+.skip-link{position:absolute;left:-9999px;top:0;z-index:1000;background:#111;color:#fff;padding:8px 14px;text-decoration:none}.skip-link:focus{left:0}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#pipeline">Skip to main content</a>
 
 <header class="topbar">
   <div class="wrap topbar-in">
@@ -161,11 +164,11 @@
     </div>
     <nav class="nav" aria-label="Page sections">
       <a href="#pipeline">DevSecOps Pipeline</a>
-      <a href="#docker">13-Part Docker Study</a>
+      <a href="#docker">32-Part Docker Study</a>
       <a href="#projects">All Projects</a>
       <a href="#tictoc">Live TicTacToe App</a>
     </nav>
-    <a class="btn dark sm" href="https://github.com/Allen5288/Devops-Apps-Collection" target="_blank" rel="noopener">GitHub Repo ↗</a>
+    <a class="btn dark sm" href="https://github.com/Allen5288/Devops-Apps-Collection" target="_blank" rel="noopener noreferrer">GitHub Repo ↗</a>
   </div>
 </header>
 
@@ -186,10 +189,10 @@
       <div>
         <span class="domain-tag">DevSecOps · Multi-Stage Docker · Trivy &amp; SBOM · GCP Cloud Run</span>
         <h1>Containers, <em>security gates</em>, and zero-idle Cloud Run.</h1>
-        <p class="lead">A complete DevOps engineering track: a 13-part measured multi-stage Docker series (size, Trivy CVEs, Cosign, SBOM, digest pinning, multi-arch cache pruning), multi-container Docker Compose, Terraform + ArgoCD + Kubernetes, and a real GCP Cloud Run DevSecOps deployment.</p>
+        <p class="lead">A complete DevOps engineering track: a 32-part measured multi-stage Docker series (size, Trivy CVEs, Cosign, SBOM, digest pinning, multi-arch cache pruning), multi-container Docker Compose, Terraform + ArgoCD + Kubernetes, and a real GCP Cloud Run DevSecOps deployment.</p>
         <div class="hero-actions">
           <a class="btn primary" href="#pipeline">Simulate 7-Stage Pipeline ↓</a>
-          <a class="btn" href="#docker">Explore 13-Part Docker Study</a>
+          <a class="btn" href="#docker">Explore 32-Part Docker Study</a>
         </div>
         <div class="stats">
           <div class="stat"><strong>13 Parts</strong><span>Docker multi-stage lab</span></div>
@@ -205,7 +208,7 @@
 │  ├─ server.mjs (/api/build-info)  ← live runtime &amp; SBOM proof
 │  └─ terraform/                    ← Artifact Registry (keep 3) + Run v2
 ├─ .github/workflows/devsecops-gcp.yml
-├─ 00 - Docker/                     ← 13-part multi-stage study + Compose
+├─ 00 - Docker/                     ← 32-part multi-stage study + Compose
 ├─ 20-CICD-MERN-TerJenkArgoAwsDocKube/ ← EKS, Jenkins, ArgoCD, Prometheus
 └─ 21-CICD-Devsecops-GitAction-Argo-Tictoc/ ← React + Vitest + Docker + K8s</pre>
       </div>
@@ -257,7 +260,7 @@
   <section class="section" id="docker">
     <div class="sec-head">
       <div>
-        <h2>13-Part Measured Multi-Stage Docker Series (<span class="mono">00 - Docker/docker-multi-stage.md</span>)</h2>
+        <h2>32-Part Measured Multi-Stage Docker Series (<span class="mono">00 - Docker/docker-multi-stage.md</span>)</h2>
         <p>Honest measurements from Part 8: multi-stage removes dev tooling (<span class="mono">pytest</span>, <span class="mono">httpx</span>, test suites) from runtime images and isolates CVEs by layer.</p>
       </div>
     </div>
@@ -288,7 +291,7 @@
         <h2>Playable DevSecOps Payload + Infrastructure Architectures</h2>
         <p>Play the Tic-Tac-Toe app from <span class="mono">21-CICD-Devsecops-GitAction-Argo-Tictoc</span> directly here (or open the live Cloud Run container URL when connected).</p>
       </div>
-      <a class="btn sm primary" id="openLiveTicTacBtn" href="#pipeline" style="display:none" target="_blank" rel="noopener">Open Live Cloud Run App ↗</a>
+      <a class="btn sm primary" id="openLiveTicTacBtn" href="#pipeline" style="display:none" target="_blank" rel="noopener noreferrer">Open Live Cloud Run App ↗</a>
     </div>
 
     <div class="grid-2">
@@ -310,8 +313,8 @@
         <p><strong>Kineteco Compose:</strong> <span class="mono">storefront</span> (80/443) + <span class="mono">scheduler</span> (81:80) waiting on <span class="mono">mysql</span> with named volume <span class="mono">kineteco:/var/lib/mysql</span>.</p>
         <p><strong>MERN EKS GitOps:</strong> Terraform provisions EKS + Jenkins; SonarQube + Trivy scan images; ArgoCD syncs Kubernetes manifests monitored by Prometheus &amp; Grafana.</p>
         <div class="card-foot">
-          <a class="btn sm" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/00%20-%20Docker/03-DockerCompose-KinetecoExample" target="_blank" rel="noopener">Docker Compose ↗</a>
-          <a class="btn sm" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/20-CICD-MERN-TerJenkArgoAwsDocKube" target="_blank" rel="noopener">EKS + ArgoCD ↗</a>
+          <a class="btn sm" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/00%20-%20Docker/03-DockerCompose-KinetecoExample" target="_blank" rel="noopener noreferrer">Docker Compose ↗</a>
+          <a class="btn sm" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/20-CICD-MERN-TerJenkArgoAwsDocKube" target="_blank" rel="noopener noreferrer">EKS + ArgoCD ↗</a>
         </div>
       </div>
     </div>
@@ -323,7 +326,7 @@
         <h2 class="serif" style="margin:0;font-size:26px">Provision with Terraform or Cloud Build (~$0/mo)</h2>
         <p>Includes <span class="mono">showcase-gcp/terraform/</span> with Artifact Registry <span class="mono">keep_count = 3</span> cleanup policy and Cloud Run <span class="mono">min_instance_count = 0</span>.</p>
       </div>
-      <a class="btn primary" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/showcase-gcp" target="_blank" rel="noopener">Inspect showcase-gcp/ ↗</a>
+      <a class="btn primary" href="https://github.com/Allen5288/Devops-Apps-Collection/tree/main/showcase-gcp" target="_blank" rel="noopener noreferrer">Inspect showcase-gcp/ ↗</a>
     </div>
   </section>
 </main>
@@ -342,7 +345,7 @@
       <a href="https://allen5288.github.io/React-Apps-Collection/">React</a>
       <a class="current" href="https://allen5288.github.io/Devops-Apps-Collection/">DevOps</a>
     </div>
-    <div>Built by <strong>Allen Xie</strong> (Sydney, Australia) · Source code at <a href="https://github.com/Allen5288/Devops-Apps-Collection" target="_blank" rel="noopener">github.com/Allen5288/Devops-Apps-Collection</a></div>
+    <div>Built by <strong>Allen Xie</strong> (Sydney, Australia) · Source code at <a href="https://github.com/Allen5288/Devops-Apps-Collection" target="_blank" rel="noopener noreferrer">github.com/Allen5288/Devops-Apps-Collection</a></div>
   </div>
 </footer>
 
@@ -437,7 +440,14 @@ async function connectOpsUrl(raw) {
     return;
   }
   try {
-    const res = await fetch(`${url}/api/build-info`);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    let res;
+    try {
+      res = await fetch(`${url}/api/build-info`, { signal: ctrl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) throw new Error("HTTP " + res.status);
     const info = await res.json();
     badge.textContent = "Live on GCP Cloud Run";
@@ -450,6 +460,7 @@ async function connectOpsUrl(raw) {
     badge.textContent = "Pipeline Verified (Fallback)";
     badge.classList.remove("live");
     hint.textContent = `Could not reach ${url} (${err.message})`;
+    liveBtn.style.display = "none";
     renderDefaultBuildInfo();
   }
 }

@@ -20,13 +20,26 @@ spec:
     metadata:
       labels:
         role: frontend
-    spec: 
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       imagePullSecrets:
       - name: ecr-registry-secret
       containers:
       - name: frontend
         image: 407622020962.dkr.ecr.us-east-1.amazonaws.com/frontend:3
         imagePullPolicy: Always
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: 500m, memory: 768Mi}
         env:
           - name: REACT_APP_BACKEND_URL
             value: "http://amanpathakdevops.study/api/tasks"

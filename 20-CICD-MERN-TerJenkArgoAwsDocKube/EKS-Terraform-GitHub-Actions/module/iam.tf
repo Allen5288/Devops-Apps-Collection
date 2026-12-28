@@ -75,14 +75,13 @@ resource "aws_iam_role" "eks_oidc" {
 }
 
 resource "aws_iam_policy" "eks-oidc-policy" {
-  name = "test-policy"
+  name = "eks-oidc-s3-readonly"
 
   policy = jsonencode({
     Statement = [{
       Action = [
         "s3:ListAllMyBuckets",
-        "s3:GetBucketLocation",
-        "*"
+        "s3:GetBucketLocation"
       ]
       Effect   = "Allow"
       Resource = "*"

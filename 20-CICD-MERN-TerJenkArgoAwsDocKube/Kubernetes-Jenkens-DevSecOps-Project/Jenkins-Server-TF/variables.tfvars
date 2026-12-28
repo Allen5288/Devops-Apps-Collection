@@ -5,4 +5,5 @@ rt-name       = "Jenkins-route-table"
 sg-name       = "Jenkins-sg"
 instance-name = "Jenkins-server"
 key-name      = "Aman-Pathak"
-iam-role      = "Jenkins-iam-role"
+iam-role      = "Jenkins-iam-role"# Replace with your own office/VPN CIDR before applying
+allowed-cidrs = ["203.0.113.0/24"]

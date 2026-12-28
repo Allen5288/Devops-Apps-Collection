@@ -40,3 +40,7 @@ Thumbs.db
 
 # Build DIR
 build
+
+.env
+.env.*
+.git

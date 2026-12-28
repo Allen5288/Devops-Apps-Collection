@@ -83,3 +83,9 @@ local-*
 node_modules
 .tmp
 npm-debug.log
+# Real Kubernetes secrets (use secrets.example.yaml as a template)
+**/Database/secrets.yaml
+*.secret.yaml
+*.pem
+*.key
+.pytest_cache/

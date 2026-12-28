@@ -48,15 +48,15 @@ resource "aws_security_group" "security-group" {
 
   ingress = [
     for port in [22, 8080, 9000, 9090, 80] : {
-      description      = "TLS from VPC"
+      description      = "Restricted admin access"
       from_port        = port
       to_port          = port
       protocol         = "tcp"
-      ipv6_cidr_blocks = ["::/0"]
+      ipv6_cidr_blocks = []
       self             = false
       prefix_list_ids  = []
       security_groups  = []
-      cidr_blocks      = ["0.0.0.0/0"]
+      cidr_blocks      = var.allowed-cidrs
     }
   ]
 

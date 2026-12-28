@@ -3,6 +3,7 @@ resource "google_project_service" "apis" {
     "run.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
+    "iam.googleapis.com",
   ])
   project            = var.project_id
   service            = each.value
@@ -25,6 +26,16 @@ resource "google_artifact_registry_repository" "showcase" {
     }
   }
 
+  # A KEEP policy alone never removes old digests; pair it with DELETE.
+  cleanup_policies {
+    id     = "delete-older-than-30d"
+    action = "DELETE"
+    condition {
+      older_state = "ANY"
+      older_than  = "2592000s"
+    }
+  }
+
   depends_on = [google_project_service.apis]
 }
 
@@ -41,8 +52,8 @@ resource "google_cloud_run_v2_service" "devops_showcase" {
   ingress  = "INGRESS_TRAFFIC_ALL"
 
   template {
-    service_account = google_service_account.showcase_runner.email
-    timeout         = "15s"
+    service_account                  = google_service_account.showcase_runner.email
+    timeout                          = "15s"
     max_instance_request_concurrency = 40
 
     scaling {
@@ -60,6 +71,20 @@ resource "google_cloud_run_v2_service" "devops_showcase" {
           cpu    = "1"
           memory = "256Mi"
         }
+      }
+      startup_probe {
+        http_get {
+          path = "/health"
+        }
+        initial_delay_seconds = 1
+        period_seconds        = 5
+        failure_threshold     = 3
+      }
+      liveness_probe {
+        http_get {
+          path = "/health"
+        }
+        period_seconds = 30
       }
       env {
         name  = "ALLOWED_ORIGINS"

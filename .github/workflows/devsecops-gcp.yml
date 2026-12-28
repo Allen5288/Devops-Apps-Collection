@@ -13,16 +13,17 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   test-and-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     outputs:
       should_deploy: ${{ steps.changes.outputs.should_deploy }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Detect backend changes
@@ -39,7 +40,7 @@ jobs:
               echo "should_deploy=true" >> "$GITHUB_OUTPUT"
             else
               CHANGED="$(git diff --name-only "$BEFORE" "$SHA")"
-              if grep -qE '^(showcase-gcp/|21-CICD-Devsecops-GitAction-Argo-Tictoc/|\.github/workflows/devsecops-gcp\.yml)' <<< "$CHANGED"; then
+              if grep -qE '^(showcase-gcp/|21-CICD-Devsecops-GitAction-Argo-Tictoc/|\.github/workflows/devsecops-gcp\.yml|\.dockerignore$)' <<< "$CHANGED"; then
                 echo "should_deploy=true" >> "$GITHUB_OUTPUT"
               else
                 echo "should_deploy=false" >> "$GITHUB_OUTPUT"
@@ -48,7 +49,7 @@ jobs:
           fi
       - name: Validate deploy script syntax
         run: bash -n showcase-gcp/deploy-gcp.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Run hardened showcase server unit tests
@@ -60,13 +61,15 @@ jobs:
           npm test
           npm run build
       - name: Build hardened multi-stage container image
+        env:
+          GIT_SHA: ${{ github.sha }}
         run: |
           docker build -f showcase-gcp/Dockerfile \
-            --build-arg GIT_SHA=${{ github.sha }} \
-            --build-arg BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-            -t devops-apps-showcase:${{ github.sha }} .
+            --build-arg "GIT_SHA=$GIT_SHA" \
+            --build-arg "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -t "devops-apps-showcase:$GIT_SHA" .
       - name: Run Trivy vulnerability scan (HIGH, CRITICAL, fixable)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: devops-apps-showcase:${{ github.sha }}
           format: 'table'
@@ -74,37 +77,59 @@ jobs:
           ignore-unfixed: true
           severity: 'HIGH,CRITICAL'
       - name: Generate CycloneDX SBOM artifact
-        uses: anchore/sbom-action@v0.17.8
+        uses: anchore/sbom-action@55dc4ee22412511ee8c3142cbea40418e6cec693 # v0.17.8
         with:
           image: devops-apps-showcase:${{ github.sha }}
           format: cyclonedx-json
           output-file: sbom-cyclonedx.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: devsecops-sbom
           path: sbom-cyclonedx.json
+      - name: Export scanned image so deploy promotes exact digest
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.changes.outputs.should_deploy == 'true'
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: docker save "devops-apps-showcase:$GIT_SHA" -o /tmp/scanned-image.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.changes.outputs.should_deploy == 'true'
+        with:
+          name: scanned-showcase-image
+          path: /tmp/scanned-image.tar
+          retention-days: 1
 
   deploy-gcp:
     needs: test-and-scan
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.test-and-scan.outputs.should_deploy == 'true' && vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != '' && vars.GCP_DEPLOY_SA != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: google-github-actions/auth@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: scanned-showcase-image
+          path: /tmp
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
-      - uses: google-github-actions/setup-gcloud@v2
-      - name: Deploy DevOps Showcase to Cloud Run
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      - name: Load scanned image and deploy to Cloud Run
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
           SKIP_BOOTSTRAP: "1"
-          BUILD_MODE: "docker"
+          BUILD_MODE: "push-only"
           GIT_SHA: ${{ github.sha }}
           CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
-        run: bash ./showcase-gcp/deploy-gcp.sh
+        run: |
+          docker load -i /tmp/scanned-image.tar
+          IMAGE="$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/showcase-apps/devops-apps-showcase:$GIT_SHA"
+          docker tag "devops-apps-showcase:$GIT_SHA" "$IMAGE"
+          bash ./showcase-gcp/deploy-gcp.sh
       - name: Post-deploy smoke verification
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
