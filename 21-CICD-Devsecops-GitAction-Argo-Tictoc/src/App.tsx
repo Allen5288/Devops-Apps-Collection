@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { RefreshCw, Award } from 'lucide-react';
 import Board from './components/Board';
 import ScoreBoard from './components/ScoreBoard';
@@ -18,52 +18,40 @@ function App() {
   const [gameStatus, setGameStatus] = useState<'playing' | 'won' | 'draw'>('playing');
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
 
-  // Check for winner or draw
-  useEffect(() => {
-    const result = calculateWinner(board);
-    
+  // Handle square click and compute terminal state once (avoids StrictMode double-updates).
+  const handleClick = (index: number) => {
+    // Return if square is filled or game is over
+    if (board[index] || gameStatus !== 'playing') return;
+
+    const newBoard = [...board];
+    newBoard[index] = xIsNext ? 'X' : 'O';
+
+    setBoard(newBoard);
+    setXIsNext(!xIsNext);
+
+    const result = calculateWinner(newBoard);
     if (result) {
       setGameStatus('won');
       setWinningLine(result.line);
-      
-      // Update scores
       setScores(prevScores => ({
         ...prevScores,
         [result.winner]: prevScores[result.winner as keyof typeof prevScores] + 1
       }));
-      
-      // Add to history
       setGameHistory(prev => [
-        ...prev, 
-        { winner: result.winner, board: [...board], date: new Date() }
+        ...prev,
+        { winner: result.winner, board: [...newBoard], date: new Date() }
       ]);
-    } else if (checkDraw(board)) {
+    } else if (checkDraw(newBoard)) {
       setGameStatus('draw');
-      
-      // Update draw count
       setScores(prevScores => ({
         ...prevScores,
         draws: prevScores.draws + 1
       }));
-      
-      // Add to history
       setGameHistory(prev => [
-        ...prev, 
-        { winner: null, board: [...board], date: new Date() }
+        ...prev,
+        { winner: null, board: [...newBoard], date: new Date() }
       ]);
     }
-  }, [board]);
-
-  // Handle square click
-  const handleClick = (index: number) => {
-    // Return if square is filled or game is over
-    if (board[index] || gameStatus !== 'playing') return;
-    
-    const newBoard = [...board];
-    newBoard[index] = xIsNext ? 'X' : 'O';
-    
-    setBoard(newBoard);
-    setXIsNext(!xIsNext);
   };
 
   // Reset the game
@@ -108,7 +96,7 @@ function App() {
           {/* Game section */}
           <div className="md:col-span-2 flex flex-col items-center">
             <div className="mb-4 text-center">
-              <h2 className="text-xl font-semibold text-indigo-800">{getStatusMessage()}</h2>
+              <h2 className="text-xl font-semibold text-indigo-800" aria-live="polite">{getStatusMessage()}</h2>
             </div>
             
             <Board 

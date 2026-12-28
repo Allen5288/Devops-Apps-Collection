@@ -13,7 +13,7 @@ REGION="${GCP_REGION:-us-central1}"
 SERVICE="${CLOUD_RUN_SERVICE:-devops-apps-showcase}"
 AR_REPO="${AR_REPO:-showcase-apps}"
 ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-https://allen5288.github.io}"
-SHOWCASE_SA_NAME="${SHOWCASE_SA_NAME:-sa-showcase-runner}"
+SHOWCASE_SA_NAME="${SHOWCASE_SA_NAME:-sa-devops-showcase}"
 RUNTIME_SA="${CLOUD_RUN_SA:-$SHOWCASE_SA_NAME@$PROJECT_ID.iam.gserviceaccount.com}"
 SKIP_BOOTSTRAP="${SKIP_BOOTSTRAP:-0}"
 BUILD_MODE="${BUILD_MODE:-cloudbuild}"
@@ -61,6 +61,10 @@ if [ "$BUILD_MODE" = "docker" ]; then
     -t "$IMAGE" \
     "$REPO_ROOT"
   docker push "$IMAGE"
+elif [ "$BUILD_MODE" = "push-only" ]; then
+  echo "==> Pushing pre-scanned image ($IMAGE)..."
+  gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin "https://$REGION-docker.pkg.dev"
+  docker push "$IMAGE"
 else
   TMP_CFG=$(mktemp)
   trap 'rm -f "$TMP_CFG"' EXIT
@@ -98,7 +102,7 @@ gcloud run deploy "$SERVICE" \
   --concurrency 40 \
   --timeout 15s \
   ${SA_FLAG[@]+"${SA_FLAG[@]}"} \
-  --set-env-vars "ALLOWED_ORIGINS=$ALLOWED_ORIGINS,RATE_LIMIT_MAX=120,GLOBAL_RATE_LIMIT_MAX=400"
+  --set-env-vars "^@^ALLOWED_ORIGINS=$ALLOWED_ORIGINS@RATE_LIMIT_MAX=120@GLOBAL_RATE_LIMIT_MAX=400@GCP_REGION=$REGION"
 
 URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" --format="value(status.url)")
 echo ""

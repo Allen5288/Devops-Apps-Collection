@@ -1,5 +1,6 @@
 import http from "node:http";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,18 +35,27 @@ function getClientIp(req) {
   return req.socket?.remoteAddress || "local";
 }
 
-function applyCors(req, res) {
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
   const allowed = (process.env.ALLOWED_ORIGINS || "https://allen5288.github.io")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  if (allowed.includes(origin)) return true;
+
+  // Parse origin strictly so prefixes like http://localhost.evil.com cannot match.
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
+function applyCors(req, res) {
   const origin = req.headers.origin || "";
-  if (
-    origin &&
-    (allowed.includes(origin) ||
-      origin.startsWith("http://localhost:") ||
-      origin.startsWith("http://127.0.0.1:"))
-  ) {
+  if (isAllowedOrigin(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
@@ -55,10 +65,19 @@ function applyCors(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   res.setHeader(
     "Content-Security-Policy",
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'",
   );
+}
+
+function sendJson(res, status, payload, headOnly = false) {
+  res.setHeader("Cache-Control", "no-store");
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(headOnly ? undefined : JSON.stringify(payload));
 }
 
 export function createDevOpsServer(distDir = DIST_DIR, options = {}) {
@@ -94,7 +113,7 @@ export function createDevOpsServer(distDir = DIST_DIR, options = {}) {
     return true;
   }
 
-  const server = http.createServer((req, res) => {
+  async function handleRequest(req, res) {
     applyCors(req, res);
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -104,92 +123,129 @@ export function createDevOpsServer(distDir = DIST_DIR, options = {}) {
 
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.setHeader("Allow", "GET, HEAD, OPTIONS");
-      res.setHeader("Cache-Control", "no-store");
-      res.writeHead(405, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Method Not Allowed — read-only showcase" }));
+      sendJson(res, 405, { error: "Method Not Allowed — read-only showcase" });
       return;
     }
 
-    const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    const headOnly = req.method === "HEAD";
+    let url;
+    try {
+      // Use a fixed base so attacker-controlled Host headers cannot steer URL parsing.
+      url = new URL(req.url || "/", "http://localhost");
+    } catch {
+      sendJson(res, 400, { error: "Malformed request URL" }, headOnly);
+      return;
+    }
+
     if (url.pathname === "/health") {
-      res.setHeader("Cache-Control", "no-store");
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(req.method === "HEAD" ? undefined : JSON.stringify({ status: "ok", service: "devops-apps-showcase" }));
+      sendJson(res, 200, { status: "ok", service: "devops-apps-showcase" }, headOnly);
       return;
     }
 
     if (!checkRateLimit(getClientIp(req))) {
       res.setHeader("Retry-After", "60");
-      res.setHeader("Cache-Control", "no-store");
-      res.writeHead(429, { "Content-Type": "application/json" });
-      res.end(req.method === "HEAD" ? undefined : JSON.stringify({ error: "Too many requests — try again shortly" }));
+      sendJson(res, 429, { error: "Too many requests — try again shortly" }, headOnly);
       return;
     }
 
     if (url.pathname === "/api/build-info") {
-      res.setHeader("Cache-Control", "no-store");
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        req.method === "HEAD"
-          ? undefined
-          : JSON.stringify({
-              service: process.env.K_SERVICE || "devops-apps-showcase",
-              revision: process.env.K_REVISION || "local",
-              region: process.env.K_SERVICE ? "us-central1" : "local",
-              gitSha: process.env.GIT_SHA || "dev",
-              builtAt: process.env.BUILT_AT || new Date().toISOString(),
-              imageStrategy: "multi-stage-node22-alpine-nonroot",
-              trivyGate: "HIGH,CRITICAL (--ignore-unfixed)",
-              sbomFormat: "CycloneDX-JSON",
-              arch: process.arch,
-              nodeVersion: process.version,
-            }),
+      sendJson(
+        res,
+        200,
+        {
+          service: process.env.K_SERVICE || "devops-apps-showcase",
+          revision: process.env.K_REVISION || "local",
+          region: process.env.GCP_REGION || (process.env.K_SERVICE ? "us-central1" : "local"),
+          gitSha: process.env.GIT_SHA || "dev",
+          builtAt: process.env.BUILT_AT || new Date().toISOString(),
+          imageStrategy: "multi-stage-node22-alpine-nonroot",
+          trivyGate: "HIGH,CRITICAL (--ignore-unfixed)",
+          sbomFormat: "CycloneDX-JSON",
+          arch: process.arch,
+          nodeVersion: process.version,
+        },
+        headOnly,
       );
       return;
     }
 
-    // Serve built Tic-Tac-Toe React SPA from distDir with strict traversal guard
+    // Serve built Tic-Tac-Toe React SPA from distDir with strict traversal guard.
     let decodedPath;
     try {
       decodedPath = decodeURIComponent(url.pathname);
     } catch {
-      res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Malformed request path" }));
+      sendJson(res, 400, { error: "Malformed request path" }, headOnly);
       return;
     }
     if (decodedPath.includes("\0") || decodedPath.includes("..")) {
-      res.writeHead(403, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Forbidden" }));
+      sendJson(res, 403, { error: "Forbidden" }, headOnly);
       return;
     }
 
     const relPath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
     const safeTarget = path.resolve(rootResolved, relPath);
     if (safeTarget !== rootResolved && !safeTarget.startsWith(rootResolved + path.sep)) {
-      res.writeHead(403, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Forbidden" }));
+      sendJson(res, 403, { error: "Forbidden" }, headOnly);
       return;
     }
 
     let targetFile = safeTarget;
-    if (!fs.existsSync(targetFile) || fs.statSync(targetFile).isDirectory()) {
-      targetFile = path.join(rootResolved, "index.html");
+    let isAsset = decodedPath.startsWith("/assets/");
+    let stat = null;
+    try {
+      stat = await fsp.stat(targetFile);
+      if (stat.isDirectory()) stat = null;
+    } catch {
+      stat = null;
     }
-    if (!fs.existsSync(targetFile)) {
-      res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "dist/index.html not built yet" }));
+
+    if (!stat) {
+      if (isAsset) {
+        sendJson(res, 404, { error: "Asset not found" }, headOnly);
+        return;
+      }
+      targetFile = path.join(rootResolved, "index.html");
+      try {
+        stat = await fsp.stat(targetFile);
+        if (!stat.isFile()) stat = null;
+      } catch {
+        stat = null;
+      }
+    }
+
+    if (!stat) {
+      sendJson(res, 404, { error: "dist/index.html not built yet" }, headOnly);
       return;
     }
 
     const ext = path.extname(targetFile);
-    const cacheControl = decodedPath.startsWith("/assets/") ? "public, max-age=3600" : "no-store";
+    const cacheControl = isAsset ? "public, max-age=3600, immutable" : "no-store";
     res.setHeader("Cache-Control", cacheControl);
     res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
-    if (req.method === "HEAD") {
+    if (headOnly) {
       res.end();
       return;
     }
-    fs.createReadStream(targetFile).pipe(res);
+
+    const stream = fs.createReadStream(targetFile);
+    stream.on("error", () => {
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "Failed to read file" });
+      } else {
+        res.destroy();
+      }
+    });
+    stream.pipe(res);
+  }
+
+  const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch(() => {
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "Internal server error" });
+      } else {
+        res.destroy();
+      }
+    });
   });
 
   server.requestTimeout = 10_000;
@@ -204,4 +260,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`DevOps Cloud Run Showcase listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = (signal) => {
+    console.log(`Received ${signal}, closing server gracefully...`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 5_000).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }

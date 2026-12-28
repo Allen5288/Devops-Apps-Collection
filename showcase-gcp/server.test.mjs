@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createDevOpsServer } from "./server.mjs";
@@ -16,6 +17,7 @@ function startServer(overrides = {}) {
     server.listen(0, "127.0.0.1", () => {
       const addr = server.address();
       resolve({
+        port: addr.port,
         baseUrl: `http://127.0.0.1:${addr.port}`,
         close: () =>
           new Promise((res) => {
@@ -40,6 +42,8 @@ test("DevOps server serves health, build-info, static assets, and security heade
     assert.equal(h.headers.get("x-content-type-options"), "nosniff");
     assert.equal(h.headers.get("x-frame-options"), "DENY");
     assert.match(h.headers.get("content-security-policy") || "", /default-src 'self'/);
+    assert.match(h.headers.get("strict-transport-security") || "", /max-age=31536000/);
+    assert.equal(h.headers.get("cross-origin-opener-policy"), "same-origin");
     assert.equal(h.headers.get("cache-control"), "no-store");
 
     const untrusted = await fetch(`${ctx.baseUrl}/health`, {
@@ -48,19 +52,32 @@ test("DevOps server serves health, build-info, static assets, and security heade
     assert.equal(untrusted.status, 200);
     assert.equal(untrusted.headers.get("access-control-allow-origin"), null);
 
+    // Localhost prefix spoofing must not be allowed.
+    for (const spoofed of ["http://localhost.evil.com", "http://127.0.0.1.evil.com", "http://localhost:evil"]) {
+      const spoofRes = await fetch(`${ctx.baseUrl}/health`, { headers: { Origin: spoofed } });
+      assert.equal(spoofRes.headers.get("access-control-allow-origin"), null, spoofed);
+    }
+
+    const local = await fetch(`${ctx.baseUrl}/health`, { headers: { Origin: "http://localhost:5173" } });
+    assert.equal(local.headers.get("access-control-allow-origin"), "http://localhost:5173");
+
     const info = await fetch(`${ctx.baseUrl}/api/build-info`);
     assert.equal(info.status, 200);
     assert.equal((await info.json()).service, "devops-apps-showcase");
 
     const asset = await fetch(`${ctx.baseUrl}/assets/app.js`);
     assert.equal(asset.status, 200);
-    assert.equal(asset.headers.get("cache-control"), "public, max-age=3600");
+    assert.equal(asset.headers.get("cache-control"), "public, max-age=3600, immutable");
+
+    const missingAsset = await fetch(`${ctx.baseUrl}/assets/nope.js`);
+    assert.equal(missingAsset.status, 404);
+    assert.equal(missingAsset.headers.get("cache-control"), "no-store");
   } finally {
     await ctx.close();
   }
 });
 
-test("DevOps server rejects non-read methods with 405 and blocks path traversal", async () => {
+test("DevOps server rejects non-read methods with 405, blocks path traversal, and handles bad Host/URL", async () => {
   const ctx = await startServer();
   try {
     const postRes = await fetch(`${ctx.baseUrl}/api/build-info`, { method: "POST" });
@@ -69,6 +86,32 @@ test("DevOps server rejects non-read methods with 405 and blocks path traversal"
 
     const travRes = await fetch(`${ctx.baseUrl}/..%2Fetc%2Fpasswd`);
     assert.equal(travRes.status, 403);
+
+    const badHostStatus = await new Promise((resolve, reject) => {
+      const req = http.request(
+        { hostname: "127.0.0.1", port: ctx.port, path: "/health", headers: { Host: "bad host:99999" } },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(badHostStatus, 200);
+
+    const badUrlStatus = await new Promise((resolve, reject) => {
+      const req = http.request(
+        { hostname: "127.0.0.1", port: ctx.port, path: "http://[::1" },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(badUrlStatus, 400);
   } finally {
     await ctx.close();
   }

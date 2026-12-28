@@ -24,6 +24,11 @@ variable "private-rt-name" {}
 variable "eip-name" {}
 variable "ngw-name" {}
 variable "eks-sg" {}
+variable "eks-allowed-cidrs" {
+  type        = list(string)
+  description = "CIDR blocks allowed to reach the EKS API endpoint on TCP 443 (e.g., bastion or VPN subnet)."
+  default     = ["10.0.0.0/8"]
+}
 
 #IAM
 variable "is_eks_role_enabled" {

@@ -1,0 +1,4 @@
+MYSQL_ROOT_PASSWORD=replace-with-strong-root-password
+MYSQL_DATABASE=ldcsites_wp
+MYSQL_USER=ldcsites_wp
+MYSQL_PASSWORD=replace-with-strong-user-password
