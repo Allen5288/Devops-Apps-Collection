@@ -13,6 +13,13 @@ data "aws_iam_policy_document" "eks_oidc_assume_role_policy" {
       values   = ["system:serviceaccount:default:aws-test"]
     }
 
+    # Without :aud any token from this issuer with a matching sub could assume the role
+    condition {
+      test     = "StringEquals"
+      variable = "${replace(aws_iam_openid_connect_provider.eks-oidc.url, "https://", "")}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
     principals {
       identifiers = [aws_iam_openid_connect_provider.eks-oidc.arn]
       type        = "Federated"
