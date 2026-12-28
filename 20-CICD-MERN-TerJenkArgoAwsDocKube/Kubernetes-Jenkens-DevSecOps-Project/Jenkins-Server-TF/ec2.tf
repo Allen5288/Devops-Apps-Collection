@@ -7,6 +7,14 @@ resource "aws_instance" "ec2" {
   iam_instance_profile   = aws_iam_instance_profile.instance-profile.name
   root_block_device {
     volume_size = 30
+    encrypted   = true
+    volume_type = "gp3"
+  }
+
+  # Require IMDSv2 (blocks SSRF-based credential theft)
+  metadata_options {
+    http_endpoint = "enabled"
+    http_tokens   = "required"
   }
   user_data = templatefile("./tools-install.sh", {})
 

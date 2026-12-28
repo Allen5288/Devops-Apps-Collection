@@ -22,7 +22,7 @@ sudo apt install docker.io -y
 sudo usermod -aG docker jenkins
 sudo usermod -aG docker ubuntu
 sudo systemctl restart docker
-sudo chmod 777 /var/run/docker.sock
+# Access to the docker socket is granted through the docker group only (never chmod 777)
 
 # If you don't want to install Jenkins, you can create a container of Jenkins
 # docker run -d -p 8080:8080 -p 50000:50000 --name jenkins-container jenkins/jenkins:lts
