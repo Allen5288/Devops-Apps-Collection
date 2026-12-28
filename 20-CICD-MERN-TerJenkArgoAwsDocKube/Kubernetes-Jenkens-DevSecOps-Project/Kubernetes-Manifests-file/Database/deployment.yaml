@@ -16,14 +16,20 @@ spec:
       containers:
       - name: mon
         image: mongo:4.4.6
-        command:
-            - "numactl"
-            - "--interleave=all"
-            - "mongod"
-            - "--wiredTigerCacheSizeGB"
-            - "0.1"
-            - "--bind_ip"
-            - "0.0.0.0"
+        # No command override: the image entrypoint must run so MONGO_INITDB_ROOT_* creates the
+        # root user and mongod starts with --auth. Only extra mongod flags are passed as args.
+        args:
+          - "--wiredTigerCacheSizeGB"
+          - "0.25"
+          - "--bind_ip_all"
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+            add: ["CHOWN", "SETGID", "SETUID", "DAC_OVERRIDE", "FOWNER"]
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: 500m, memory: 768Mi}
         ports:
         - containerPort: 27017
         env: 
@@ -37,6 +43,11 @@ spec:
               secretKeyRef:
                 name: mongo-sec
                 key: password
+        readinessProbe:
+          tcpSocket:
+            port: 27017
+          initialDelaySeconds: 10
+          periodSeconds: 10
         volumeMounts:
           - name: mongo-volume
             mountPath: /data/db
