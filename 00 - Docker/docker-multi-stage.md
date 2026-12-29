@@ -2356,4 +2356,13 @@ Build the release commit twice in clean environments, at different times, and co
 - Waivers are explicit, owned and expiring: shipping with a known CVE or a skipped soak needs a named approver, a reason and an expiry recorded with the promotion. A waiver without an expiry becomes the permanent process.
 - Record every promotion: digest, from/to environment, gate results, approver or waiver, timestamp. When production misbehaves, the first question is "what changed and who approved it" — the promotion record answers it without archaeology.
 - Automate the happy path fully: when all gates pass, promotion needs no human click, so the gate is not a bottleneck teams route around. Humans appear only for waivers, which is exactly where judgement belongs.
-- Next: Part 37 — rollback drills: proving the previous image still runs.
+
+## 2026-12-30 — Part 37: rollback drills — practise the way back
+- Rollback is a procedure, not a button. Immutable tags and a retained previous digest make the old image addressable; everything else — config, secrets, schema, traffic shifting — is steps a human or pipeline must execute correctly under stress.
+- Schema compatibility decides feasibility. Expand-and-contract migrations (additive first, destructive later) keep the previous image runnable against the new schema. A release that drops a column the old code reads has quietly deleted the rollback option.
+- Config and secrets roll with the image. If the release changed environment variables or rotated a credential, rolling back the image alone can produce a crash-looping old version. Version config with the release and drill restoring both together.
+- Drill it on a schedule, timed: deploy a known-bad canary to staging (or a small production slice), roll back, and record minutes from decision to healthy. The number, and where the minutes went, is the deliverable — not the reassurance.
+- Keep the previous release warm where it matters: retained digests in the registry, the old task definition or deployment manifest still applicable, and cache-warm enough that rollback is not also a cold-start event.
+- Decide rollback vs fix-forward in advance, per failure class: data corruption and security regressions roll back immediately; cosmetic defects fix forward. Arguing the philosophy mid-incident costs the minutes the drill saved.
+- After any real rollback, the drill gets an update: what surprised you becomes a checklist line. A rollback path that is never revised after use decays back into folklore.
+- Next: Part 38 — image retention and garbage collection: keeping rollback possible without keeping everything.
