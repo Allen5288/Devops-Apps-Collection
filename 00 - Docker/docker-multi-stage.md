@@ -2373,4 +2373,13 @@ Build the release commit twice in clean environments, at different times, and co
 - Mind shared layers: storage cost is in unique layers, so deleting ten similar images may free almost nothing while one old base-image lineage holds gigabytes. Measure what GC actually reclaimed; if the number disappoints, the base image history is usually why.
 - Dry-run, report, then delete: every cleanup run first lists candidates with the rule that selected each, and the list is reviewable before anything is removed. Deletion is irreversible in exactly the way rollback is not.
 - Keep the audit trail: what was deleted, when, by which rule, and what was explicitly protected. When someone asks "where did that image go", the answer should be a log line, not archaeology.
-- Next: Part 39 — multi-service builds: one repo, many images, shared cache.
+
+## 2027-01-01 — Part 39: multi-service builds — shared bases, parallel stages, one cache
+- When one repo builds several services, share the base stages (toolchain, dependency install) and branch late: each service target adds only its own code and runtime stage. Shared early stages build once and cache once.
+- Build targets in parallel with BuildKit (bake or multiple --target builds): independent service stages run concurrently, but cap parallelism where builders are small — five parallel npm installs can starve each other and look slower than serial.
+- Cache keys must not cross-contaminate: a shared dependency stage keyed on the lockfile is safe to share; a stage that copies the whole repo before installing dependencies invalidates every service on any file change.
+- Tag and promote per service, not per repo: services deploy on different cadences, so each image gets its own version/digest record even though they were built together. One repo tag for all services forces lockstep releases nobody wanted.
+- Keep a build matrix honest: list which services a change actually affects (path filters) and build only those in PR checks, but build everything on main so a missed filter is caught before release, not during it.
+- Shared bases are a coupling point: bumping the base image rebuilds and re-scans every service at once. Schedule base bumps deliberately (Part 18) and expect the full matrix to go red together when it breaks.
+- Record per-service build time and cache hit rate separately; the average hides the one service whose Dockerfile copies too much and never hits cache.
+- Next: Part 40 — build provenance for multi-service releases: one attestation per image.
