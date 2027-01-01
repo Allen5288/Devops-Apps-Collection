@@ -2382,4 +2382,12 @@ Build the release commit twice in clean environments, at different times, and co
 - Keep a build matrix honest: list which services a change actually affects (path filters) and build only those in PR checks, but build everything on main so a missed filter is caught before release, not during it.
 - Shared bases are a coupling point: bumping the base image rebuilds and re-scans every service at once. Schedule base bumps deliberately (Part 18) and expect the full matrix to go red together when it breaks.
 - Record per-service build time and cache hit rate separately; the average hides the one service whose Dockerfile copies too much and never hits cache.
-- Next: Part 40 — build provenance for multi-service releases: one attestation per image.
+## 2027-01-02 — Part 40: build provenance per image
+- Provenance answers "what built this image, from what source, with what materials" — and in a multi-service repo the answer differs per service, so each image carries its own attestation. One attestation for the whole release cannot say which commit built which service when path filters skipped half of them.
+- Record the minimum that makes the attestation useful: source repository and commit, builder identity, build parameters that affect output (target, base image digest), and the digest of the image produced. Timestamps alone prove nothing.
+- Attach provenance at build time (BuildKit attestations or your registry's equivalent), keyed by image digest, not by tag. Tags move; the attestation must follow the exact bytes that were promoted.
+- Shared base stages appear in every service's provenance as a material: when a base image is found vulnerable, provenance is how you list every service image that consumed it, instead of rebuilding the world on suspicion.
+- Verify at promotion, not just at build: the promotion gate checks that an attestation exists for the digest, names the expected repository and builder, and matches the commit being released. Provenance nobody checks is decoration.
+- Keep the signing identity boring and narrow: one builder identity per pipeline, short-lived credentials, no developer laptops signing release images. The attestation is only as trustworthy as who could produce it.
+- Measure coverage: percentage of promoted digests with verified provenance, per service. A multi-service release where two of five images lack attestations is the normal failure, and only the per-service number shows it.
+- Next: Part 41 — SBOMs per service: generating, storing and diffing them.
